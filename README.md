@@ -2,53 +2,39 @@
 
 <img src="docs/assets/clashbox-enhanced-hero.png" alt="ClashBox Enhanced" width="100%">
 
-[![Latest Release](https://img.shields.io/github/v/release/ykandbl/ClashBox-Enhanced?display_name=tag&style=flat-square&color=4f8cff)](https://github.com/ykandbl/ClashBox-Enhanced/releases) [![Unsigned HAP](https://img.shields.io/badge/HAP-unsigned-20a4f3?style=flat-square)](https://github.com/ykandbl/ClashBox-Enhanced/releases/tag/v2.0.0) [![HarmonyOS](https://img.shields.io/badge/platform-HarmonyOS%20NEXT-111827?style=flat-square)](https://www.harmonyos.com/)
+[![Latest Release](https://img.shields.io/github/v/release/ykandbl/ClashBox-Enhanced?display_name=tag&style=flat-square&color=4f8cff)](https://github.com/ykandbl/ClashBox-Enhanced/releases/latest)
+[![Platform](https://img.shields.io/badge/HarmonyOS-5.0.5%2B%20%2F%207.0-111827?style=flat-square)](https://www.harmonyos.com/)
+[![Core](https://img.shields.io/badge/Mihomo-v1.19.35-20a4f3?style=flat-square)](proxy_core/src/flclash)
 
-**HarmonyOS NEXT · Stable VPN paths · Open build chain**
-
-[中文](#中文) · [English](#english) · [Releases](https://github.com/ykandbl/ClashBox-Enhanced/releases) · [Original project](https://github.com/xiaobaigroup/ClashBox)
+[中文](#中文) · [English](#english) · [Releases](https://github.com/ykandbl/ClashBox-Enhanced/releases) · [上游项目](https://github.com/xiaobaigroup/ClashBox)
 
 </div>
 
-> [!NOTE]
-> GitHub Releases contain unsigned HAP packages. Sign them with your own HarmonyOS credentials before installing.
-
 ## 中文
 
-ClashBox Enhanced 是 ClashBox 的自维护分支，面向 HarmonyOS NEXT。它保留原项目的 UI、协作者和开源致谢，把长期使用中最容易出问题的 VPN 生命周期、订阅更新、节点测试和兼容场景整理成了一条更稳定的维护线。
+基于 [ClashBox](https://github.com/xiaobaigroup/ClashBox) 的 HarmonyOS 自维护分支，从上游 `1.7.4` 分叉继续维护，当前版本 `2.1.0`，支持 HarmonyOS 5.0.5 (API 17) 及以上系统（已适配 HarmonyOS 7 / API 26）。
 
-### 这条分支解决了什么
+> Release 里提供的是**未签名 HAP**，下载后需要用自己的 HarmonyOS 签名证书重新签名才能安装。
 
-| 方向 | 现在的体验 |
-| --- | --- |
-| VPN 生命周期 | 冷启动、快速启停、切后台、回到前台和 Wi‑Fi/蜂窝切换时更稳定 |
-| 长连接 | 减少 Telegram、ChatGPT 等应用出现“正在发送”、无响应或反复重连 |
-| 订阅更新 | 兼容更多格式；失败时保留可用配置；阻止旧失败状态造成重试风暴 |
-| 节点测试 | 批量测速的并发、进度和页面切换状态更可靠 |
-| 核心网络 | 维护 TUN、DNS、IPv6、MTU、socket protect 和 TCP 长连接适配 |
-| 发布方式 | 源码公开，Release 提供未签名 HAP，用户使用自己的签名材料安装 |
+### 主要改动
 
-### 我们维护的后端
+- **内核与网络**：升级至 Mihomo `v1.19.35-ohos.r44` 及配套 gVisor。接入物理网卡 DNS 同步、切网/切节点时的 DoH 与 DNS 连接池重置、物理网卡识别修复，以及 `ProcessBridge` 的 UID 缓存优化，减少切网、休眠恢复及长连接应用（Telegram、ChatGPT、Gemini 等）的断流与反复重连。
+- **UI 与系统适配**：适配 HarmonyOS 7 原生「沉浸光感」悬浮底栏，低版本系统（API 17–25）和平板侧栏自动回退到传统样式；代理启停悬浮按钮仅在主页（可选代理页）显示；移除第三方机场账号登录和额度查询代码，整理了配置卡片和添加配置页的排版。
+- **订阅与测速**：修复订阅拉取、URL 首尾空格 404、冷启动误报「核心待重载」等问题；重写一键网络测速，跳过占位信息节点，支持中途取消并缩短单节点超时。
+- **本地构建内核**：仓库包含 `libflclash` 的 Go / N-API 封装、Mihomo 与 gVisor 子模块、VPN Extension / TUN / IPC 适配层和构建脚本。预编译 `.so` 不放进 Git，运行构建脚本时会在本地自动编译。
 
-原项目 README 提到，改版后的 ClashMate 后端没有随前端仓库开放。这个分支公开的是一套可以从源码构建的 HarmonyOS 后端适配链：
+完整更新记录见 [RELEASE_HISTORY.md](RELEASE_HISTORY.md)。
 
-- Go 与 N-API 封装的 `libflclash`；
-- Mihomo 核心和固定版本的 gVisor 子模块；
-- HarmonyOS TUN、VPN Extension、IPC 和 socket protect；
-- 订阅加载、配置校验、节点切换、测速和连接诊断；
-- HarmonyOS 专用补丁、版本锁定和公开构建脚本。
+### 下载安装
 
-这不是把原作者未公开的后端二进制拆出来，而是把本分支实际维护的后端实现、补丁和构建方式整理成可复现的源码工程。预编译 native 二进制不放进 Git，构建脚本会在本地生成它。
+前往 [Releases](https://github.com/ykandbl/ClashBox-Enhanced/releases/latest) 下载：
 
-```text
-UI / ArkTS
-    └── VPN Extension + IPC + socket protect
-          └── Go / N-API bridge
-                └── Mihomo + gVisor
-                      └── TUN → proxy node → Internet
-```
+- `ClashBox-Enhanced-v2.1.0-unsigned.hap`：未签名安装包，下载后直接签名安装。
+- `ClashBox-Enhanced-v2.1.0-unsigned.hap.gz`：同款包的 gzip 压缩版（体积更小），先 `gunzip` 解压再签名安装。
 
-### 快速开始
+### 从源码构建
+
+需要 DevEco Studio（含 ArkTS / C++ SDK）和 OHOS Go 工具链（仅首次编译内核时需要）。
 
 ```bash
 git clone --recurse-submodules https://github.com/ykandbl/ClashBox-Enhanced.git
@@ -56,16 +42,15 @@ cd ClashBox-Enhanced
 ./scripts/build-public-unsigned.sh
 ```
 
-下载现成包：
+脚本会安装各模块依赖；若本地没有 `proxy_core/libs/arm64-v8a/libflclash.so`，会自动编译内核，构建产物位于：
 
-1. 打开 [v2.0.0 Release](https://github.com/ykandbl/ClashBox-Enhanced/releases/tag/v2.0.0)。
-2. 下载 `ClashBox-Enhanced-v2.0.0-unsigned.hap.gz`。
-3. 解压：`gunzip ClashBox-Enhanced-v2.0.0-unsigned.hap.gz`。
-4. 用自己的 HarmonyOS 签名材料签名并安装。
+```text
+entry/build/release/outputs/default/entry-default-unsigned.hap
+```
 
-版本分界和历史记录见 [RELEASE_HISTORY.md](RELEASE_HISTORY.md)：`2.0.0` 起为本分支自维护版本，`1.7.4` 是本地 Git 历史中可追溯的原项目基线。
+本地调试签名请配置在未被 Git 跟踪的 `build-profile.json5` 中（仓库内的 `build-profile.public.json5` 不含签名信息）。
 
-### 发布前检查
+### 回归检查
 
 ```bash
 node scripts/audit-public-snapshot.cjs
@@ -73,36 +58,35 @@ node scripts/test-p0-regression.cjs
 node scripts/test-bitz-subscription.cjs
 node scripts/verify-stability-invariants.cjs
 node scripts/test-rpc-socket-lifecycle.cjs
+node scripts/test-node-delay.cjs
+node scripts/test-node-quality.cjs
 ```
 
 ## English
 
-ClashBox Enhanced is a community-maintained continuation of ClashBox for HarmonyOS NEXT. It keeps the original UI, contributors and acknowledgements, while focusing the project on stable VPN lifecycles, subscription recovery, node testing and real-world compatibility.
+A self-maintained fork of [ClashBox](https://github.com/xiaobaigroup/ClashBox) for HarmonyOS, branched from upstream `1.7.4`. Current release is `2.1.0`, supporting HarmonyOS 5.0.5 (API 17) through HarmonyOS 7 (API 26).
 
-### What changed
+> Releases ship **unsigned HAP** files. Sign them with your own HarmonyOS signing credentials before installing.
 
-| Area | User-facing result |
-| --- | --- |
-| VPN lifecycle | More reliable cold start, rapid restart, background return and network handover |
-| Long-lived connections | Fewer stuck sends, silent uploads and reconnect loops in Telegram, ChatGPT and similar apps |
-| Subscriptions | More formats supported; failed refreshes keep the last working configuration; stale retries are suppressed |
-| Node testing | More consistent concurrency, progress reporting and state across navigation |
-| Core networking | Maintained TUN, DNS, IPv6, MTU, socket protection and TCP stream behavior |
-| Distribution | Source-first project with unsigned HAP releases for user-side signing |
+### What's in this fork
 
-### The backend in this branch
+- **Core & Networking**: Ships Mihomo `v1.19.35-ohos.r44` with patched gVisor. Syncs physical interface DNS into the core, flushes DoH/DNS pools on network handovers and node switches, skips `vpn-tun` during interface lookup, and caches UIDs in `ProcessBridge` to cut down disconnects and stuck long-lived connections (Telegram, ChatGPT, Gemini, etc.).
+- **UI & System Integration**: Supports HarmonyOS 7 native immersive floating tab bar with automatic fallback on API 17–25 and tablet layouts; scopes the proxy start/stop button to the Home tab; removes optional provider logins and quota polling; tidies up configuration cards and the add-config sheet.
+- **Subscriptions & Speedtest**: Fixes URL whitespace handling, cold-start reload races, and failed-update recovery; rewrites one-click speedtest with info-node filtering, mid-run cancellation, and shorter per-node timeouts.
+- **Source-built Core**: Includes the Go / N-API `libflclash` wrapper, pinned Mihomo and gVisor submodules, VPN Extension / TUN / IPC glue, and build scripts. Prebuilt `.so` binaries stay out of Git and are compiled locally on demand.
 
-The original project README says that its modified ClashMate backend was not distributed with the frontend repository. This branch publishes a reproducible HarmonyOS backend toolchain:
+See [RELEASE_HISTORY.md](RELEASE_HISTORY.md) for the full changelog.
 
-- the Go and N-API wrapper used to build `libflclash`;
-- pinned Mihomo and gVisor submodules;
-- the HarmonyOS TUN, VPN Extension, IPC and socket-protection layers;
-- subscription loading, configuration validation, node switching, speed tests and connection diagnostics;
-- HarmonyOS patches, version locks and public build scripts.
+### Download
 
-This is not a dump of the original author’s private backend binary. It is the source implementation and build chain maintained in this branch. The native binary is intentionally excluded from Git and built locally when needed.
+Grab the latest build from [GitHub Releases](https://github.com/ykandbl/ClashBox-Enhanced/releases/latest):
+
+- `ClashBox-Enhanced-v2.1.0-unsigned.hap` — unsigned HAP, ready to sign and install.
+- `ClashBox-Enhanced-v2.1.0-unsigned.hap.gz` — gzip-compressed copy of the same HAP (`gunzip` before signing).
 
 ### Build from source
+
+Requires DevEco Studio and the OHOS Go toolchain (for compiling `libflclash.so` on first run).
 
 ```bash
 git clone --recurse-submodules https://github.com/ykandbl/ClashBox-Enhanced.git
@@ -110,10 +94,8 @@ cd ClashBox-Enhanced
 ./scripts/build-public-unsigned.sh
 ```
 
-The script installs module dependencies and builds the pinned native core when the local binary is absent. The output is `entry/build/release/outputs/default/entry-default-unsigned.hap`.
-
-GitHub Releases contain unsigned HAP packages. Sign them with your own HarmonyOS signing materials before installing. No maintainer signing keys, Huawei developer credentials, subscriptions, account data or device data are included.
+The build writes to `entry/build/release/outputs/default/entry-default-unsigned.hap`. Keep personal signing configs in the untracked `build-profile.json5`.
 
 ### Credits
 
-This branch uses and credits Mihomo, gVisor, FlClash and other dependencies. Please read the license files in their respective directories. Contributors from the original and upstream projects remain credited in the app’s About page and source tree.
+Built on [ClashBox](https://github.com/xiaobaigroup/ClashBox), [Mihomo](https://github.com/MetaCubeX/mihomo), [gVisor](https://github.com/google/gvisor), and [FlClash](https://github.com/chen08209/FlClash). Original authors and contributors remain credited in the app's About page and respective license files.
