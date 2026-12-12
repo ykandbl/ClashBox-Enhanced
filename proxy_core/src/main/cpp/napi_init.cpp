@@ -55,7 +55,7 @@ static napi_value nativeStartTun(napi_env env, napi_callback_info info)
         napi_value params[2];
         napi_value id;
         napi_value fd;
-        OH_LOG_Print(LOG_APP, LOG_INFO, LOG_DOMAIN, "ClashNative", "Error get status %{public}d, %{public}d", cd->fd);
+        OH_LOG_Print(LOG_APP, LOG_INFO, LOG_DOMAIN, "ClashNative", "Error get status %{public}d, %{public}d", cd->id, cd->fd);
         napi_create_int32(env, cd->id, &id);
         napi_create_int32(env, cd->fd, &fd);
         params[0] = id;

@@ -250,6 +250,11 @@ func overwriteConfig(targetConfig *config.RawConfig, patchConfig config.RawConfi
 	targetConfig.Tun.Device = patchConfig.Tun.Device
 	targetConfig.Tun.DNSHijack = patchConfig.Tun.DNSHijack
 	targetConfig.Tun.Stack = patchConfig.Tun.Stack
+	// Mihomo v1.19.32+ switched the default TUN stack to mips when omitted.
+	// Keep HarmonyOS on the validated gVisor/Mixed stacks instead of falling back to mips.
+	if targetConfig.Tun.Stack == constant.TunMips || targetConfig.Tun.Stack.String() == "unknown" {
+		targetConfig.Tun.Stack = constant.TunGvisor
+	}
 	targetConfig.GeodataLoader = patchConfig.GeodataLoader
 	targetConfig.Profile.StoreSelected = false
 	targetConfig.GeoXUrl = patchConfig.GeoXUrl

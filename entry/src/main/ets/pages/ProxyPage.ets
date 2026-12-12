@@ -28,6 +28,7 @@ import { RoundButton } from '../components/Common/RoundButton'
 import { cardManager } from '../common/utils/CardManageUtil'
 import { Xb_TabBarVertical, Xb_ToastUtil } from 'xb_components'
 import { NodeQualityResult } from '../common/utils/NodeQualityService'
+import { isImmersiveMaterialActive } from '../common/utils/ImmersiveMaterialUtil'
 import { NodeDelayResult } from '../common/utils/NodeDelayRunner'
 
 
@@ -335,9 +336,23 @@ struct ProxyPage {
             .backgroundColor(Color.Transparent)
             .transition(customAnimationUtil.getFloatButtonTransition(this.uiConfig, this.uiConfig.buttonPositionIndex))
             .margin({
-              bottom: Xb_TabBarVertical(this.widthBp, this.heightBp) || this.uiConfig.tabStyle == 'custom' ? 15 : this.bottomRectHeight == 0 ? 85 : this.bottomRectHeight + 63.5,
-              right: $r('app.integer.vp_proxy_start_button_left_right_margin'),
-              left: $r('app.integer.vp_proxy_start_button_left_right_margin')
+              bottom: Xb_TabBarVertical(this.widthBp, this.heightBp) || this.uiConfig.tabStyle == 'custom' ?
+                15 :
+                (isImmersiveMaterialActive(this.uiConfig.isBlurr) ?
+                  (this.bottomRectHeight > 0 ? this.bottomRectHeight + 79 : 99) :
+                  (this.bottomRectHeight == 0 ? 85 : this.bottomRectHeight + 63.5)),
+              right: (this.uiConfig.tabStyle == 'float' &&
+                !Xb_TabBarVertical(this.widthBp, this.heightBp) &&
+                isImmersiveMaterialActive(this.uiConfig.isBlurr) &&
+                this.uiConfig.needProxyStart &&
+                this.uiConfig.buttonPositionIndex === 0) ?
+                86 : $r('app.integer.vp_proxy_start_button_left_right_margin'),
+              left: (this.uiConfig.tabStyle == 'float' &&
+                !Xb_TabBarVertical(this.widthBp, this.heightBp) &&
+                isImmersiveMaterialActive(this.uiConfig.isBlurr) &&
+                this.uiConfig.needProxyStart &&
+                this.uiConfig.buttonPositionIndex === 2) ?
+                86 : $r('app.integer.vp_proxy_start_button_left_right_margin')
             })
           }
           // 悬浮代理测速按钮 END
@@ -374,29 +389,45 @@ struct ProxyPage {
   experienceButton() {
     Column() {
       if (this.nodeQualityTestRunning || this.nodeDelayBatchRunning) {
-        Column({ space: 1 }) {
-          LoadingProgress().width(24).height(24).color(icon_tertiary)
-          Text(this.nodeQualityTestRunning ? this.nodeQualityTestProgress : this.nodeDelayBatchProgress)
-            .fontSize(9).fontColor(icon_tertiary).maxLines(1)
+        Row({ space: 6 }) {
+          LoadingProgress().width(18).height(18).color(this.icon_emphasize)
+          Text(this.compactExperienceProgress())
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(12)
+            .fontColor([$r('sys.color.icon_secondary')])
         }
-        .size({ width: 50, height: 50 })
+        .height(44)
+        .padding({ left: 12, right: 12 })
+        .borderRadius(22)
         .justifyContent(FlexAlign.Center)
-        .backgroundColor($r('app.color.background'))
-        .borderRadius(30)
+        .alignItems(VerticalAlign.Center)
+        .backgroundBlurStyle(this.uiConfig.isBlurr ? BlurStyle.COMPONENT_THICK : BlurStyle.NONE)
+        .backgroundColor(this.uiConfig.isBlurr ? Color.Transparent : $r('app.color.background'))
+        .border({ width: 0.6, color: $r('sys.color.comp_divider') })
+        .shadow({
+          radius: 16,
+          offsetY: 4,
+          color: $r('app.color.shadow_button'),
+          type: ShadowType.COLOR
+        })
       } else if (this.uiConfig.tabStyle == 'float') {
         Row() {
           SymbolGlyph($r('sys.symbol.network_acceleration'))
-            .fontSize(27).fontColor([icon_tertiary])
+            .fontSize(25).fontColor([icon_tertiary])
         }
-        .backdropBlur(this.uiConfig.isBlurr ? 30 : 0)
-        .backgroundColor(this.uiConfig.isBlurr ?
-          $r('app.color.float_tab_background_blur') : $r('app.color.background'))
-        .borderRadius(30)
+        .borderRadius(25)
         .size({ width: 50, height: 50 })
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
+        .backgroundBlurStyle(this.uiConfig.isBlurr ? BlurStyle.COMPONENT_THICK : BlurStyle.NONE)
+        .backgroundColor(this.uiConfig.isBlurr ? Color.Transparent : $r('app.color.background'))
+        .border({ width: 0.6, color: $r('sys.color.comp_divider') })
         .shadow({
-          radius: 15,
+          radius: 16,
           offsetY: 4,
           color: $r('app.color.shadow_button'),
           type: ShadowType.COLOR
@@ -415,10 +446,31 @@ struct ProxyPage {
       onWillDismiss: false,
       autoCancel: false
     })
-    .onClick(() => this.confirmDailyExperienceTest())
+    .onClick(() => {
+      if (this.nodeQualityTestRunning || this.nodeDelayBatchRunning) {
+        void this.stopRunningExperienceTest()
+      } else {
+        this.confirmDailyExperienceTest()
+      }
+    })
     .id('DailyExperienceBatchButton')
     .accessibilityText(this.nodeQualityTestRunning || this.nodeDelayBatchRunning ?
-      `日常体验测试中 ${this.nodeQualityTestProgress}` : '一键测试并按日常体验推荐节点')
+      `日常体验测试中 ${this.nodeQualityTestProgress}，点击停止` : '一键测试并按日常体验推荐节点')
+  }
+
+  private compactExperienceProgress(): string {
+    const raw = this.nodeQualityTestRunning ? this.nodeQualityTestProgress : this.nodeDelayBatchProgress
+    if (!raw) return '测速中'
+    const parts = raw.split(' · ')
+    if (parts.length >= 2) {
+      return parts[0].replace('连通性', '初筛').replace('快速实测', '精测')
+    }
+    return raw.length > 12 ? raw.substring(0, 12) : raw
+  }
+
+  private async stopRunningExperienceTest(): Promise<void> {
+    await ClashViewModel.cancelDailyExperienceTest()
+    Xb_ToastUtil.showToast({ message: '已停止测速', duration: 2000 })
   }
 
   private confirmDailyExperienceTest(): void {
@@ -433,15 +485,36 @@ struct ProxyPage {
       return
     }
     const failedCount = ClashViewModel.getFailedDelayItems(group.proxies as ProxyItem[]).length
+    if (failedCount > 0) {
+      this.getUIContext().showAlertDialog({
+        title: '快速测速',
+        message: '并发初筛全部节点，并对延迟最低的最多5个候选轻量测速推荐（消耗少量流量，测速中点击胶囊可随时停止）。',
+        autoCancel: true,
+        alignment: DialogAlignment.Center,
+        buttonDirection: DialogButtonDirection.VERTICAL,
+        buttons: [
+          {
+            value: '开始体验测试',
+            fontColor: this.icon_emphasize,
+            action: async () => await this.runDailyExperienceTest(group)
+          },
+          {
+            value: `只重测失败(${failedCount})`,
+            action: async () => await this.runFailedDelayTest(group)
+          },
+          {
+            value: '取消',
+            fontColor: $r('sys.color.font_secondary'),
+            action: () => {}
+          }
+        ]
+      })
+      return
+    }
     Xb_ToastUtil.showAlertDialog({
-      title: '快速一键测试',
-      message: '先对全部节点做主备双测速源可达性检测，再从可达节点中选延迟最低的最多5个候选，最多取得3个成功轻量吞吐精测结果；前面的候选失败会自动补位。\n' +
-        '测试结果会在整轮完成后一次性更新和排序；测试期间切换页面不会打乱当前数字。\n' +
-        '快速模式会控制单节点等待时间，通常比完整测速明显更快；会产生实际测速流量，当前节点和代理模式保持不变。',
-      primaryButton: failedCount > 0 ? {
-        value: `只重测失败(${failedCount})`,
-        action: async () => await this.runFailedDelayTest(group)
-      } : { value: '取消', action: () => {} },
+      title: '快速测速',
+      message: '并发初筛全部节点，并对延迟最低的最多5个候选轻量测速推荐（消耗少量流量，测速中点击胶囊可随时停止）。',
+      primaryButton: { value: '取消', action: () => {} },
       secondaryButton: {
         value: '开始体验测试',
         action: async () => await this.runDailyExperienceTest(group)
@@ -475,7 +548,10 @@ struct ProxyPage {
         duration: 4000
       })
     } catch (error) {
-      Xb_ToastUtil.showToast({ message: (error as Error).message || '日常体验测试失败', duration: 3000 })
+      const msg = (error as Error).message || '日常体验测试失败'
+      if (msg !== '测速已停止') {
+        Xb_ToastUtil.showToast({ message: msg, duration: 3000 })
+      }
     }
   }
 

@@ -16,6 +16,8 @@
 /.appanalyzer
 .DS_store
 /signing
+/.sign
+/.tools
 /node_modules
 /oh_modules
 /local.properties

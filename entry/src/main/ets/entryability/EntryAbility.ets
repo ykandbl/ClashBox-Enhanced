@@ -133,7 +133,7 @@ export default class EntryAbility extends UIAbility {
       kvStoreType: distributedKVStore.KVStoreType.SINGLE_VERSION,
       securityLevel: distributedKVStore.SecurityLevel.S3
     }
-    await Xb_SecureKVdbUtil.initKVManager(this.context, 'bitznet_credentials', credentialStoreOptions)
+    await Xb_SecureKVdbUtil.initKVManager(this.context, 'clashbox_secure_kv', credentialStoreOptions)
     // 备份恢复工具初始化
     BackupRestoreUtil.init(this.context)
     Xb_ColorUtils.init(this.context)

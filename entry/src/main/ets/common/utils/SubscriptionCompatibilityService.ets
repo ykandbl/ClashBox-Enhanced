@@ -43,13 +43,14 @@ const COMPATIBLE_USER_AGENTS: string[] = [
  */
 export class SubscriptionCompatibilityService {
   static async download(url: string): Promise<CompatibleSubscriptionDownload> {
-    if (!/^https?:\/\//i.test(url.trim())) throw new Error('订阅地址不是有效的 HTTP(S) URL')
+    const normalizedUrl = url.trim()
+    if (!/^https?:\/\//i.test(normalizedUrl)) throw new Error('订阅地址不是有效的 HTTP(S) URL')
     const failures: string[] = []
     let uriFallback = ''
     let metadata: SubscriptionInfo | null = null
     for (let index = 0; index < COMPATIBLE_USER_AGENTS.length; index++) {
       try {
-        const response = await SubscriptionCompatibilityService.request(url, COMPATIBLE_USER_AGENTS[index])
+        const response = await SubscriptionCompatibilityService.request(normalizedUrl, COMPATIBLE_USER_AGENTS[index])
         if (response.statusCode < 200 || response.statusCode >= 300) {
           failures.push(`${SubscriptionCompatibilityService.uaLabel(index)} HTTP ${response.statusCode}`)
           continue

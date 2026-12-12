@@ -37,7 +37,8 @@ export enum ClashRpcType{
   setNetInterfaces,
   nodeQualityCheck,
   nodeQualityProgress,
-  nodeQualityCancel
+  nodeQualityCancel,
+  updateDns
 }
 
 export interface AccessControl{

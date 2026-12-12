@@ -16,17 +16,15 @@ import { hilog } from "@kit.PerformanceAnalysisKit";
 import { BindSheetTitleCustomBuilder, ExperimentalFunction } from "../Common/Common";
 import { UIConfig } from "../../entryability/AppState";
 import { customAnimationUtil } from "../../common/utils/Animation";
-import { removeItemsByIndex } from "../../common/utils/RemoveItemsUtils";
 import { NavigationListPadding } from "../../common/breakpoint/BreakPoint";
 import { ConfigData } from "../../common/entity/PageArgumentEntity";
 import { scanCore, scanBarcode } from '@kit.ScanKit'; // 导入默认界面扫码
 import { BusinessError } from '@kit.BasicServicesKit';
 
 interface ConfigAddType {
-  symbolStart? : Resource,
-  // 内容
+  symbolStart?: Resource,
   text: ResourceStr,
-  // NV路由栈name
+  subtitle: string,
   navPathStackName?: RouteName,
   isExperimentalFunction: boolean,
   symbolEnd?: Resource
@@ -49,10 +47,30 @@ export struct ConfigAdd {
 
   /* List 相关 */
   private configAddTypeArray: Array<ConfigAddType> = [
-    { symbolStart: $r('sys.symbol.paperclip'), text: $r('app.string.Import_from_url'), navPathStackName: RouteName.IMPORT_CONFIG_FROM_URL, isExperimentalFunction: false,symbolEnd: $r('sys.symbol.chevron_right')},
-    { symbolStart: $r('sys.symbol.qrcode'), text: $r('app.string.import_from_QR_code'), navPathStackName: RouteName.IMPORT_CONFIG_FROM_QR_CODE, isExperimentalFunction: false, symbolEnd: $r('sys.symbol.chevron_right')},
-    { symbolStart: $r('sys.symbol.doc_text_fill'), text: $r('app.string.import_from_file'), navPathStackName: RouteName.IMPORT_CONFIG_FROM_FILE, isExperimentalFunction: false, symbolEnd: $r('sys.symbol.chevron_right')},
-    // { symbolStart: $r('sys.symbol.doc'), text: $r('app.string.new_blank_configuration'), navPathStackName: RouteName.CREATE_NEW_CONFIG, isExperimentalFunction: true, symbolEnd: $r('sys.symbol.chevron_right')},
+    {
+      symbolStart: $r('sys.symbol.paperclip'),
+      text: $r('app.string.Import_from_url'),
+      subtitle: '输入 Clash YAML / JSON / Base64 订阅链接',
+      navPathStackName: RouteName.IMPORT_CONFIG_FROM_URL,
+      isExperimentalFunction: false,
+      symbolEnd: $r('sys.symbol.chevron_right')
+    },
+    {
+      symbolStart: $r('sys.symbol.qrcode'),
+      text: $r('app.string.import_from_QR_code'),
+      subtitle: '扫描订阅二维码快速填充链接',
+      navPathStackName: RouteName.IMPORT_CONFIG_FROM_QR_CODE,
+      isExperimentalFunction: false,
+      symbolEnd: $r('sys.symbol.chevron_right')
+    },
+    {
+      symbolStart: $r('sys.symbol.doc_text_fill'),
+      text: $r('app.string.import_from_file'),
+      subtitle: '从本地文件导入 YAML 配置',
+      navPathStackName: RouteName.IMPORT_CONFIG_FROM_FILE,
+      isExperimentalFunction: false,
+      symbolEnd: $r('sys.symbol.chevron_right')
+    },
   ]
 
   /* NV路由 相关 */
@@ -67,31 +85,57 @@ export struct ConfigAdd {
       // NV路由 START
       Navigation(this.configAddPageInfos){
         // 添加配置几种方式的ListItem START
-        List({ space: LIST_SPACE }) {
-          ForEach( this.configAddTypeArray, (item: ConfigAddType, index: number)=> {
+        List({ space: 12 }) {
+          ForEach(this.configAddTypeArray, (item: ConfigAddType, index: number) => {
             ListItem() {
-              Row() {
-                SymbolGlyph(item.symbolStart).fontSize(24).fontColor([this.icon_emphasize]).margin({ right: 20 })
-                  .transition(customAnimationUtil.isScaleTranIcon(10,this.uiConfig))
-                Text(item.text).fontSize(16).fontColor($r('sys.color.font_primary'))
-                if (item.isExperimentalFunction) {
-                  ExperimentalFunction()
+              Row({ space: 14 }) {
+                Stack() {
+                  SymbolGlyph(item.symbolStart)
+                    .fontSize(22)
+                    .fontColor([this.icon_emphasize])
+                    .transition(customAnimationUtil.isScaleTranIcon(10, this.uiConfig))
                 }
-                Blank()
-                SymbolGlyph(item.symbolEnd).fontSize(24).fontColor([$r('sys.color.icon')])
+                .width(42)
+                .height(42)
+                .borderRadius(12)
+                .backgroundColor($r('app.color.settings_container_background'))
+
+                Column({ space: 3 }) {
+                  Row({ space: 6 }) {
+                    Text(item.text)
+                      .fontSize(16)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('sys.color.font_primary'))
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    if (item.isExperimentalFunction) {
+                      ExperimentalFunction()
+                    }
+                  }
+                  Text(item.subtitle)
+                    .fontSize(12)
+                    .fontColor($r('sys.color.font_secondary'))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+
+                SymbolGlyph(item.symbolEnd)
+                  .fontSize(20)
+                  .fontColor([$r('sys.color.icon_tertiary')])
               }
               .width('100%')
-              .padding(LIST_ITEM_PADDING)
+              .padding({ left: 14, right: 14, top: 12, bottom: 12 })
               .alignItems(VerticalAlign.Center)
             }
-            .backgroundColor($r('app.color.list_item_background_color'))
+            .backgroundColor($r('app.color.container_background'))
             .width('100%')
-            .height(LIST_ITEM_HEIGHT)
             .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
             .borderRadius(BORDER_RADIUS_20)
-            .onClick( () => {
+            .onClick(() => {
               hilog.info(0xC020, componentName, `#ListItem#onClick(): NavPathStack.pushDestinationByName(${item?.navPathStackName}, null})`)
-              if (this.uiConfig.isShowExperimentalFunction ? (index === 1 || index === 3) : index === 1) {
+              if (item.navPathStackName === RouteName.IMPORT_CONFIG_FROM_QR_CODE) {
                 this.importFromQR()
               } else {
                 const params: ConfigData = {
@@ -109,15 +153,15 @@ export struct ConfigAdd {
             })
           })
         }
-        .height(`${(LIST_ITEM_HEIGHT + LIST_SPACE) * this.configAddTypeArray.length + 20}`)
         .width('100%')
+        .layoutWeight(1)
         .padding({
           left: NavigationListPadding(this.widthBp, this.heightBp),
-          right: NavigationListPadding(this.widthBp, this.heightBp)
+          right: NavigationListPadding(this.widthBp, this.heightBp),
+          top: 4,
+          bottom: 20
         })
-        // TODO下面这三个都不生效，bindSheet是用Scroll为根节点包裹的，但是nestedScroll也不生效 未知
-        // .chainAnimation(true)
-        .nestedScroll({scrollForward: NestedScrollMode.SELF_ONLY, scrollBackward: NestedScrollMode.SELF_ONLY})
+        .nestedScroll({ scrollForward: NestedScrollMode.SELF_ONLY, scrollBackward: NestedScrollMode.SELF_ONLY })
         .edgeEffect(EdgeEffect.Spring)
         // 添加配置几种方式的ListItem END
       }
@@ -143,7 +187,7 @@ export struct ConfigAdd {
         {
           // barStyle: BarStyle.STACK,
         })
-      .height(BIND_SHEET_CONTAINER_HEIGHT)
+      .height('100%')
       .mode(NavigationMode.Stack)
       .hideBackButton(true)
       .navBarWidthRange([255, '100%'])
@@ -151,17 +195,13 @@ export struct ConfigAdd {
       .animation({ duration: this.uiConfig.animationSpeed, curve: Curve.Ease })
       // NV路由 END
     }
-    .height('auto')
-    // .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT, scale: 1.0 })
+    .width('100%')
+    .height('100%')
 
   }
 
   aboutToAppear(): void {
     hilog.info(0xC020, componentName, `#aboutToAppear executed`)
-    if(!this.uiConfig.enabledADvanced || !this.uiConfig.isShowExperimentalFunction) {
-      // 屏蔽未开发
-      this.configAddTypeArray = removeItemsByIndex(this.configAddTypeArray, [3])
-    }
   }
 
   aboutToDisappear(): void {

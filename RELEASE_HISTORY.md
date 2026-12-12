@@ -1,5 +1,18 @@
 # ClashBox 版本历史
 
+## 2.1.0 · 2026-12-13 · BaiLe 维护分支
+
+- 升级 Mihomo 核心至 `v1.19.35-ohos.r44` 及配套 gVisor（`e2cbcd6`），保留鸿蒙验证的 gVisor/Mixed 栈保护，合入上游 DoH 超时收敛、切网 DNS `ResetConnection` 单飞重置、`sing-mux` 半关闭与 DIRECT UDP 自环修复。
+- 完整接通 ArkTS → Go 的 `UpdateSystemDns` 链路：在冷启动、Wi-Fi/5G 切网和代理节点切换时注入真实物理网卡 DNS 并重置 DoH/DNS 连接池，减少连上代理后海外站点与 AI 应用偶发断流。
+- 优化物理网卡识别（自动跳过 `vpn-tun`/`BEARER_VPN` 回退扫描物理接口）与 `SetInterfaces` 多地址/前缀长度保留，并修复 `FlClashVpnService` 忽略 `dnsServerAddress` 的问题。
+- 为 `ProcessBridge` 引入 UID→包名 TTL 缓存与一次性 channel 唤醒，消除每条连接的 `20ms` 轮询，降低 `:vpn` ArkTS 主线程竞争，真机 286+ 次并发 `protect(fd)` 零超时。
+- 适配 HarmonyOS 7（API 26）系统级「沉浸光感」：在 `module.json5` 启用 `ohos.arkui.UIMaterial.state`，为竖屏悬浮底栏接入原生 `Tabs.barFloatingStyle` + `uiMaterial.ImmersiveMaterial`（折射毛玻璃、边缘高光与悬浮投影），并在低版本系统（API 17–25）、关闭模糊或平板侧边栏时自动无损回退至传统 `FloatBar` 样式；同时将右下角代理启停按钮限定在主页（可选代理页），彻底避免遮挡配置页与更多页。
+- 重构配置卡片与添加/编辑配置页面 UI：移除可选账号服务商（BitzNet / 萤火虫）登录及全部衍生轮询/凭据代码，移除配置卡片“尚未获取套餐额度”占位提示；优化配置卡片信息层级与选中态边框，修复添加配置页嵌套列表错位、双触发开关与顶部留白问题。
+- 重构并修复「一键网络测速」多项实机 Bug：修复 `bandwidth_economy` 测速结果在 `nodeQualityBrief` 中被误判为“旧版测速结果，请重测”的问题；修复双列节点卡片协议文本把延迟数字挤出屏幕的排版缺陷；将测速中 50×50 溢出圆钮升级为自适应毛玻璃胶囊并支持点击随时停止；精简确认弹窗且保留取消入口；初筛自动跳过订阅信息占位节点并将单节点超时从 10s 收敛至 5.5s 内。
+- 同步更新应用内用户协议、隐私声明（全 4 种语言）、关于/检查更新页及崩溃反馈页的维护者与仓库信息（`BaiLe (ykandbl)` / `https://github.com/ykandbl/ClashBox-Enhanced`）。
+- 扩展配置加载瞬态故障恢复范围（覆盖核心冷启动未就绪与重载瞬态错误），减少首次导入误报“核心待重载”。
+- 修复订阅下载请求未对 URL 去首尾空白导致的 404 问题、修复 C++ N-API 日志参数告警，并适配 DevEco Studio 26.0.1 及外置盘构建/测试脚本自动探测与 `.sign`/`.tools` 公开审计保护。
+
 ## 2.0.0 · 2026-09-24 · BaiLe 维护分支
 
 从上游 1.7.4 基线和工作区已有的 1.8.0 开发状态开始，进入自维护大版本。

@@ -11,7 +11,18 @@ ARKTS_BUILD_INFO="$SCRIPT_DIR/../../src/main/ets/CoreBuildInfo.ets"
 source "$SCRIPT_DIR/core-versions.env"
 
 OHOS_GO="${OHOS_GO:-$WORKSPACE_DIR/.tools/ohos_golang_go/bin/go}"
-OHOS_NATIVE_HOME="${OHOS_NATIVE_HOME:-/Applications/DevEco-Studio-26-Beta.app/Contents/sdk/default/openharmony/native}"
+if [[ -z "${OHOS_NATIVE_HOME:-}" ]]; then
+  for candidate in \
+    "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native" \
+    "/Applications/DevEco-Studio-26-Beta.app/Contents/sdk/default/openharmony/native" \
+    /Volumes/*/Applications/DevEco-Studio*.app/Contents/sdk/default/openharmony/native; do
+    if [[ -x "$candidate/llvm/bin/llvm-readelf" ]]; then
+      OHOS_NATIVE_HOME="$candidate"
+      break
+    fi
+  done
+fi
+OHOS_NATIVE_HOME="${OHOS_NATIVE_HOME:-/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native}"
 READELF="$OHOS_NATIVE_HOME/llvm/bin/llvm-readelf"
 NM="$OHOS_NATIVE_HOME/llvm/bin/llvm-nm"
 EXPECTED_VERSION="${MIHOMO_VERSION}-ohos.r${OHOS_PATCHSET}"

@@ -8,8 +8,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
 const root = path.resolve(__dirname, '..');
-const ts = require(process.env.VPN_TYPESCRIPT_PATH ||
-  '/Applications/DevEco-Studio-26-Beta.app/Contents/tools/hvigor/hvigor/node_modules/typescript/lib/typescript.js');
+const ts = require('./resolve-typescript.cjs');
 class FixtureTextDecoder {
   decodeToString(bytes) {
     return Buffer.from(bytes).toString('utf8');

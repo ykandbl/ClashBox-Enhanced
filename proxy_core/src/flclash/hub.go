@@ -20,6 +20,7 @@ import (
 	"github.com/metacubex/mihomo/config"
 	"github.com/metacubex/mihomo/constant"
 	cp "github.com/metacubex/mihomo/constant/provider"
+	"github.com/metacubex/mihomo/dns"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel"
@@ -234,6 +235,10 @@ func handleChangeProxy(data string, fn func(string string)) {
 		// Close them while runLock is held so the successful RPC reply means both
 		// the selector and live connections have switched atomically.
 		handleCloseConnectionsUnLock()
+		// DoH/DoT clients pinned to the selector group (e.g. https://1.1.1.1/dns-query#Group)
+		// reuse pooled TCP/H2 connections bound to the previous node. Reset DNS client
+		// transports asynchronously so subsequent lookups immediately ride the new node.
+		go dns.FlushCacheWithDefaultResolver()
 		respond("")
 	}()
 }

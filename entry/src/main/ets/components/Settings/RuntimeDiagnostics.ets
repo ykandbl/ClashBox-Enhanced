@@ -52,8 +52,6 @@ struct RuntimeDiagnostics {
       const profiles = await ClashViewModel.getProfiles()
       const snapshots: DiagnosticProfileSnapshot[] = profiles.map((profile): DiagnosticProfileSnapshot => ({
         id: profile.id,
-        provider: profile.accountProvider,
-        accountState: profile.accountState,
         subscriptionState: profile.subscriptionState,
         subscriptionFormat: profile.subscriptionFormat,
         subscriptionNodeCount: profile.subscriptionNodeCount,
@@ -63,7 +61,7 @@ struct RuntimeDiagnostics {
         coreLoadState: profile.coreLoadState,
         coreLoadedContentId: profile.coreLoadedContentId,
         coreLoadedAt: profile.coreLoadedAt,
-        lastError: profile.subscriptionError || profile.accountError
+        lastError: profile.subscriptionError
       }))
       const payload = buildRedactedDiagnostics({
         generatedAt: new Date().toISOString(),

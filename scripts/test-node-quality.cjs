@@ -7,8 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
-const ts = require(process.env.VPN_TYPESCRIPT_PATH ||
-  '/Applications/DevEco-Studio-26-Beta.app/Contents/tools/hvigor/hvigor/node_modules/typescript/lib/typescript.js');
+const ts = require('./resolve-typescript.cjs');
 
 function load(relative) {
   const source = fs.readFileSync(path.join(root, relative), 'utf8');
@@ -293,6 +292,14 @@ test('proxy page exposes one daily-experience batch action and ranks fast adapti
   assert.match(viewModel, /config\.proxySort\s*=\s*ProxySort\.Experience/);
   assert.match(page, /最多5个候选/);
   assert.match(page, /快速测试完成/);
+  assert.match(page, /stopRunningExperienceTest/);
+  assert.match(viewModel, /cancelDailyExperienceTest/);
+  const econ = NodeQualityService.fromCore('p', 1, 'g', 'fast-node', 'bandwidth_economy',
+    'ok', '稳定', 95, 12, 100, 128.5, 24.3, 4096 * 1024, '', '', true, 8, 10);
+  econ.experienceRank = 1;
+  econ.experienceScore = 91;
+  assert.match(quality.nodeQualityBrief(econ), /推荐 #1 · 91分 · ↓128\.5 ↑24\.3 Mbps/);
+  assert.doesNotMatch(quality.nodeQualityBrief(econ), /旧版测速结果/);
 });
 
 test('daily experience publishes visible progress before its bounded network wait', () => {

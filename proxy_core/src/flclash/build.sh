@@ -35,8 +35,9 @@ fi
 
 if [[ -z "${OHOS_NATIVE_HOME:-}" ]]; then
   native_candidates=(
-    "/Applications/DevEco-Studio-26-Beta.app/Contents/sdk/default/openharmony/native"
     "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native"
+    "/Applications/DevEco-Studio-26-Beta.app/Contents/sdk/default/openharmony/native"
+    /Volumes/*/Applications/DevEco-Studio*.app/Contents/sdk/default/openharmony/native
   )
   for candidate in "${native_candidates[@]}"; do
     if [[ -x "$candidate/llvm/bin/aarch64-unknown-linux-ohos-clang" ]]; then

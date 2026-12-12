@@ -79,12 +79,25 @@ var (
 	tunListener *sing_tun.Listener
 	fdMap       FdMap
 	fdWaitMap   FdWaitMap
-	fdCounter   int64 = 0
-	counter     int64 = 0
-	processMap  ProcessMap
-	tunLock     sync.Mutex
-	runTime     *time.Time
-	errBlocked  = errors.New("blocked")
+	fdCounter       int64 = 0
+	counter         int64 = 0
+	processMap      ProcessMap
+	processWaitMap  sync.Map // int64 -> chan string
+	processUidCache sync.Map // uint32 -> cachedProcessName
+	processCacheCnt int64 = 0
+	tunLock         sync.Mutex
+	runTime         *time.Time
+	errBlocked      = errors.New("blocked")
+)
+
+type cachedProcessName struct {
+	value     string
+	expiresAt time.Time
+}
+
+const (
+	processUidCacheTTL      = 5 * time.Minute
+	processUidCacheMaxItems = 512
 )
 
 func (cm *ProcessMap) Store(key int64, value string) {
@@ -304,9 +317,17 @@ func init() {
 		if metadata.Uid == 0 {
 			return "", process.ErrNotFound
 		}
+		if cached, ok := processUidCache.Load(metadata.Uid); ok {
+			if entry, valid := cached.(cachedProcessName); valid && time.Now().Before(entry.expiresAt) {
+				return entry.value, nil
+			}
+			processUidCache.Delete(metadata.Uid)
+		}
 		id := atomic.AddInt64(&counter, 1)
+		waitCh := make(chan string, 1)
+		processWaitMap.Store(id, waitCh)
+		defer processWaitMap.Delete(id)
 
-		timeout := time.After(200 * time.Millisecond)
 		log.Debugln("[ProcessBridge] request id=%d network=%s source=%s uid=%d process=%s", id,
 			metadata.NetWork.String(), metadata.SourceAddress(), metadata.Uid, metadata.Process)
 
@@ -318,18 +339,29 @@ func init() {
 			},
 		})
 
-		for {
-			select {
-			case <-timeout:
-				log.Debugln("[ProcessBridge] timeout id=%d uid=%d", id, metadata.Uid)
-				return "", errors.New("package resolver timeout")
-			default:
-				value, exists := processMap.Load(id)
-				if exists {
-					return value, nil
+		select {
+		case value := <-waitCh:
+			if value != "" {
+				if atomic.LoadInt64(&processCacheCnt) >= processUidCacheMaxItems {
+					processUidCache.Range(func(k, _ any) bool {
+						processUidCache.Delete(k)
+						return true
+					})
+					atomic.StoreInt64(&processCacheCnt, 0)
 				}
-				time.Sleep(20 * time.Millisecond)
+				processUidCache.Store(metadata.Uid, cachedProcessName{
+					value:     value,
+					expiresAt: time.Now().Add(processUidCacheTTL),
+				})
+				atomic.AddInt64(&processCacheCnt, 1)
 			}
+			return value, nil
+		case <-time.After(200 * time.Millisecond):
+			if value, exists := processMap.Load(id); exists {
+				return value, nil
+			}
+			log.Debugln("[ProcessBridge] timeout id=%d uid=%d", id, metadata.Uid)
+			return "", errors.New("package resolver timeout")
 		}
 	}
 }
@@ -342,6 +374,14 @@ func SetProcessMap(s string) string {
 		if err == nil {
 			log.Debugln("[ProcessBridge] response id=%d value=%s", processMapItem.Id, processMapItem.Value)
 			processMap.Store(processMapItem.Id, processMapItem.Value)
+			if chAny, ok := processWaitMap.Load(processMapItem.Id); ok {
+				if ch, valid := chAny.(chan string); valid {
+					select {
+					case ch <- processMapItem.Value:
+					default:
+					}
+				}
+			}
 		}
 	}()
 	return ""
@@ -389,13 +429,29 @@ func SetState(s *C.char) {
 	}
 }
 
-func UpdateDns(s *C.char) {
-	dnsList := C.GoString(s)
+func ApplySystemDns(dnsList string) {
 	go func() {
-		log.Infoln("[DNS] updateDns %s", dnsList)
-		dns.UpdateSystemDNS(strings.Split(dnsList, ","))
+		rawParts := strings.Split(dnsList, ",")
+		cleaned := make([]string, 0, len(rawParts))
+		for _, item := range rawParts {
+			addr := strings.TrimSpace(item)
+			if addr == "" {
+				continue
+			}
+			// Never feed the TUN gateway/DNS back as upstream system DNS.
+			if strings.HasPrefix(addr, "172.19.0.") || addr == "127.0.0.1" || addr == "::1" {
+				continue
+			}
+			cleaned = append(cleaned, addr)
+		}
+		log.Infoln("[DNS] updateDns count=%d list=%s", len(cleaned), strings.Join(cleaned, ","))
+		dns.UpdateSystemDNS(cleaned)
 		dns.FlushCacheWithDefaultResolver()
 	}()
+}
+
+func UpdateDns(s *C.char) {
+	ApplySystemDns(C.GoString(s))
 }
 
 type NetIpMacInfo struct {
@@ -404,9 +460,10 @@ type NetIpMacInfo struct {
 	MacAddress string     `json:"macAddress"`
 }
 type NetAddress struct {
-	Address string `json:"address"` // IP地址
-	Family  int    `json:"family"`  // 地址族：4(IPv4)或6(IPv6)
-	Port    int    `json:"port"`    // 端口号（如果有）
+	Address      string `json:"address"`                // IP地址
+	Family       int    `json:"family"`                 // 地址族：4(IPv4)或6(IPv6)
+	Port         int    `json:"port"`                   // 端口号（如果有）
+	PrefixLength int    `json:"prefixLength,omitempty"` // 子网前缀长度（可选）
 }
 
 func (info *NetIpMacInfo) ToNetInterface() (*net.Interface, error) {
@@ -465,34 +522,48 @@ func SetInterfaces(paramsString string) error {
 	if err != nil {
 		return err
 	}
-	seen := make(map[string]bool) // 去重
 	for _, info := range infos {
-		if seen[info.Iface] {
+		if info.Iface == "" {
 			continue
 		}
-		ifa, err := info.ToNetInterface()
-		if err != nil {
-			continue // 或者返回错误
-		}
-
-		if ifa != nil {
-			prefixes := make([]netip.Prefix, 0, 1)
-			if addr, parseErr := netip.ParseAddr(info.IpAddress.Address); parseErr == nil {
-				bits := 128
-				if addr.Is4() {
-					bits = 32
-				}
-				prefixes = append(prefixes, netip.PrefixFrom(addr.Unmap(), bits))
+		existing, exists := interfaces[info.Iface]
+		if !exists {
+			ifa, err := info.ToNetInterface()
+			if err != nil || ifa == nil {
+				continue
 			}
-			interfaces[ifa.Name] = &iface.Interface{
+			existing = &iface.Interface{
 				Index:        ifa.Index,
 				MTU:          ifa.MTU,
 				Name:         ifa.Name,
 				HardwareAddr: ifa.HardwareAddr,
 				Flags:        ifa.Flags,
-				Addresses:    prefixes,
+				Addresses:    make([]netip.Prefix, 0, 2),
 			}
-			seen[info.Iface] = true
+			interfaces[ifa.Name] = existing
+		}
+
+		if addr, parseErr := netip.ParseAddr(info.IpAddress.Address); parseErr == nil {
+			unmapped := addr.Unmap()
+			maxBits := 128
+			if unmapped.Is4() {
+				maxBits = 32
+			}
+			bits := maxBits
+			if info.IpAddress.PrefixLength > 0 && info.IpAddress.PrefixLength <= maxBits {
+				bits = info.IpAddress.PrefixLength
+			}
+			prefix := netip.PrefixFrom(unmapped, bits)
+			duplicate := false
+			for _, cur := range existing.Addresses {
+				if cur == prefix {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate {
+				existing.Addresses = append(existing.Addresses, prefix)
+			}
 		}
 	}
 	iface.SetInterfaces(interfaces)

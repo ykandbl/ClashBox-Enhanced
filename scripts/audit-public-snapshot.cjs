@@ -10,7 +10,7 @@ const files = execFileSync('git', ['-C', root, 'ls-files', '-z'], { encoding: 'u
   .split('\0').filter(Boolean);
 const forbiddenPath = [
   /^build-profile\.json5$/,
-  /(^|\/)(\.env(?:\..*)?|\.ssh|signing|credentials)(\/|$)/i,
+  /(^|\/)(\.env(?:\..*)?|\.ssh|\.sign|signing|credentials)(\/|$)/i,
   /\.(?:hap|p12|p7b|cer|csr|pem|key|keystore|jks|pcap|pcapng|log)$/i
 ];
 const suspiciousText = [

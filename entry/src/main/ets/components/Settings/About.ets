@@ -86,23 +86,11 @@ struct About {
         hilog.info(0xFF00, "AboutestTag", "检查更新")
       break
       case 'Telegram':
-        // 跳转Telegram频道
-        hilog.info(0xFF00, "AboutestTag", "Telegram")
-        Xb_GoToWeb('https://t.me/+ihe73JZWYb40NTY1')
-      break
       case 'Discord':
-        // 跳转Discord社区
-        hilog.info(0xFF00, "AboutestTag", "Discord")
-        Xb_GoToWeb('https://discord.gg/mZarq2EQmm')
-      break
       case 'Email':
-        // 电子邮件
-        hilog.info(0xFF00, "AboutestTag", "Email")
-        Xb_HandleMailto('mailto:xfz347@gmail.com?subject=反馈&body=你的反馈内容...')
+        Xb_GoToWeb('https://github.com/ykandbl/ClashBox-Enhanced/issues')
       break
       case 'Repositories':
-        // 跳转仓库
-        // hilog.info(0xFF00, "AboutestTag", "仓库")
         Xb_GoToWeb('https://github.com/ykandbl/ClashBox-Enhanced')
       break
       default:
@@ -623,9 +611,11 @@ export struct AboutUpdateHistory {
               .width('100%')
               .padding({ left: 14, top: 8, bottom: 2 })
           }
-          ListItem() {
-            this.historyEntry(UpdateLogData[0])
-          }
+          ForEach(UpdateLogData.filter((item: TCItemProp) => !String(item.title).startsWith('1.')), (item: TCItemProp) => {
+            ListItem() {
+              this.historyEntry(item)
+            }
+          }, (item: TCItemProp) => `${item.title}`)
           ListItem() {
             Text($r('app.string.upstream_history'))
               .fontSize(16)
@@ -633,7 +623,7 @@ export struct AboutUpdateHistory {
               .width('100%')
               .padding({ left: 14, top: 12, bottom: 2 })
           }
-          ForEach(UpdateLogData.slice(1), (item: TCItemProp) => {
+          ForEach(UpdateLogData.filter((item: TCItemProp) => String(item.title).startsWith('1.')), (item: TCItemProp) => {
             ListItem() {
               this.historyEntry(item)
             }
@@ -1060,13 +1050,13 @@ export struct CheckUpdate {
         })
         // 提示
         Text() {
-          Span($r('app.string.check_update_tips'))
-          Span(`Telegram${getResourceString($r('app.string.check_update_tips_2'), this)}`)
+          Span('所有自维护更新均发布于 ')
+          Span('GitHub Releases')
             .fontColor(this.icon_emphasize)
             .onClick(() => {
-              Xb_GoToWeb('https://t.me/+ihe73JZWYb40NTY1')
+              Xb_GoToWeb('https://github.com/ykandbl/ClashBox-Enhanced/releases')
             })
-          Span($r('app.string.check_update_tips_1'))
+          Span('（https://github.com/ykandbl/ClashBox-Enhanced）。')
         }
           .fontWeight(FontWeight.Normal)
           .fontSize(15)

@@ -2,7 +2,7 @@ import { common, Context, WantAgent, wantAgent } from "@kit.AbilityKit";
 import { backgroundTaskManager } from "@kit.BackgroundTasksKit";
 import { BusinessError } from "@kit.BasicServicesKit";
 import { hilog } from "@kit.PerformanceAnalysisKit";
-import ClashViewModel, { AccountRefreshResult } from "../../entryability/ClashViewModel";
+import ClashViewModel from "../../entryability/ClashViewModel";
 import { Profile, ProfileType } from "proxy_core";
 import { convertMillisecondsToTimeGap, DEFAULT_TIMEOUT } from "../entity/Constants";
 import { Xb_GetResourceString, Xb_NotificationUtils } from "xb_components";
@@ -13,10 +13,6 @@ import SubscriptionExpiryReminderService from './SubscriptionExpiryReminderServi
 const DEFAULT_PROFILE_UPDATE_INTERVAL: number = 6 * 60 * 60 * 1000
 /** 冷启动和 TUN 恢复窗口优先留给用户前台流量。 */
 const INITIAL_BACKGROUND_REFRESH_DELAY: number = 45 * 1000
-/** 账号套餐/有效期不需要每分钟轮询；高频轮询会在 DNS 故障时形成请求风暴。 */
-const ACCOUNT_REFRESH_INTERVAL: number = 30 * 60 * 1000
-const ACCOUNT_FAILURE_BACKOFF_MIN: number = 5 * 60 * 1000
-const ACCOUNT_FAILURE_BACKOFF_MAX: number = 60 * 60 * 1000
 /** 即使持久化的 retryAt 已经过期，也不允许待修复任务形成秒级热循环。 */
 const PENDING_RETRY_MIN_GAP: number = 60 * 1000
 
@@ -38,16 +34,12 @@ export class ConfigAutoUpdateService {
   private updateTimerId?: number = undefined;
   /** 冷启动后的首次 YAML 检查延迟执行，避免与配置/TUN 初始化争用网络。 */
   private initialUpdateTimerId?: number = undefined;
-  /** 服务商账号资料使用单次定时器递归调度，以便失败后动态退避。 */
-  private accountTimerId?: number = undefined;
   /** Wakes persisted subscription retries without shortening normal update intervals. */
   private retryTimerId?: number = undefined;
   /** 后台任务通知ID */
   private notificationId?: number = undefined;
   /** 是否正在更新 */
   private isUpdating: boolean = false;
-  private isRefreshingAccount: boolean = false;
-  private accountFailureBackoff: number = 0;
   private backgroundNetworkDeferredUntil: number = 0;
   /** 需要自动更新的配置 */
   private autoUpdateProfiles: Profile[] = [];
@@ -62,19 +54,15 @@ export class ConfigAutoUpdateService {
    * @param context 应用上下文
    */
   async start(): Promise<void> {
-    if (this.updateTimerId !== undefined || this.initialUpdateTimerId !== undefined ||
-      this.accountTimerId !== undefined) {
+    if (this.updateTimerId !== undefined || this.initialUpdateTimerId !== undefined) {
       hilog.debug(0xFF00, "ConfigAutoUpdateService", "配置自动更新服务已在运行");
       return;
     }
 
     hilog.warn(0xFF00, "ConfigAutoUpdateService", "启动配置自动更新服务");
 
-    // 所有后台联网任务均在启动稳定窗口之后调度。start() 立即返回，不再把
-    // 主窗口初始化卡在服务商接口、动态域名发现或订阅下载上。
+    // 所有后台联网任务均在启动稳定窗口之后调度，不阻塞主窗口初始化。
     this.backgroundNetworkDeferredUntil = Date.now() + INITIAL_BACKGROUND_REFRESH_DELAY
-    // 与 YAML 检查错开 15 秒，避免两个后台任务同时抢占 DNS/HTTP 连接。
-    this.scheduleAccountRefresh(INITIAL_BACKGROUND_REFRESH_DELAY + 15 * 1000)
     this.initialUpdateTimerId = setTimeout(async (): Promise<void> => {
       this.initialUpdateTimerId = undefined
       try {
@@ -109,15 +97,10 @@ export class ConfigAutoUpdateService {
       clearTimeout(this.initialUpdateTimerId)
       this.initialUpdateTimerId = undefined
     }
-    if (this.accountTimerId !== undefined) {
-      clearTimeout(this.accountTimerId)
-      this.accountTimerId = undefined
-    }
     if (this.retryTimerId !== undefined) {
       clearTimeout(this.retryTimerId)
       this.retryTimerId = undefined
     }
-    this.accountFailureBackoff = 0
     this.backgroundNetworkDeferredUntil = 0
 
     // 停止后台任务
@@ -139,8 +122,7 @@ export class ConfigAutoUpdateService {
    * 重置配置自动更新服务
    */
   async reset() {
-    if (this.updateTimerId === undefined && this.initialUpdateTimerId === undefined &&
-      this.accountTimerId === undefined) {
+    if (this.updateTimerId === undefined && this.initialUpdateTimerId === undefined) {
       hilog.info(0xFF00, "ConfigAutoUpdateService", "配置自动更新服务已处于停止状态");
       // 没启动过 -> 执行一次检查是否需要开启自动更新
       try {
@@ -171,78 +153,19 @@ export class ConfigAutoUpdateService {
     await this.checkAndUpdateConfigs();
   }
 
-  async refreshAccountsNow(): Promise<AccountRefreshResult | null> {
-    const remaining = this.backgroundNetworkDeferredUntil - Date.now()
-    if (remaining > 0) {
-      hilog.info(0xFF00, "AccountRefresh", `网络稳定等待期，账号资料刷新延后 ${remaining}ms`)
-      return null
-    }
-    if (this.isRefreshingAccount) {
-      hilog.info(0xFF00, "AccountRefresh", "上一轮账号资料刷新仍在进行，跳过重复任务")
-      return null
-    }
-    this.isRefreshingAccount = true
-    try {
-      // 周期刷新只尝试每个账号最近成功的入口。域名迁移时由用户手动刷新或
-      // 订阅更新链执行完整发现，后台任务不再扫描十余个候选域名。
-      const result = await ClashViewModel.refreshAccountProfiles(null, true)
-      if (result.total > 0) {
-        hilog.info(0xFF00, "AccountRefresh",
-          `账号资料刷新完成 total=${result.total}, success=${result.refreshed}, failed=${result.failed}`)
-      }
-      return result
-    } finally {
-      this.isRefreshingAccount = false
-    }
-  }
-
   /** 网络切换/前台恢复期间暂停后台 HTTP，防止抢占客户端的首个重连窗口。 */
   deferForNetworkChange(reason: string, delayMs: number = 60 * 1000): void {
     const nextAt = Date.now() + Math.max(1000, delayMs)
     if (nextAt > this.backgroundNetworkDeferredUntil) {
       this.backgroundNetworkDeferredUntil = nextAt
     }
-    hilog.info(0xFF00, "AccountRefresh",
+    hilog.info(0xFF00, "ConfigAutoUpdateService",
       `后台联网任务因网络代际变化延后 reason=${reason}, delay=${delayMs}ms`)
-    if (this.accountTimerId !== undefined) {
-      this.scheduleAccountRefresh(delayMs)
-    }
     if (this.retryTimerId !== undefined) {
       clearTimeout(this.retryTimerId)
       this.retryTimerId = undefined
       this.schedulePendingRetryWakeup()
     }
-  }
-
-  private scheduleAccountRefresh(delayMs: number): void {
-    if (this.accountTimerId !== undefined) clearTimeout(this.accountTimerId)
-    const deferRemaining = Math.max(0, this.backgroundNetworkDeferredUntil - Date.now())
-    const effectiveDelay = Math.max(1000, delayMs, deferRemaining)
-    this.accountTimerId = setTimeout(async (): Promise<void> => {
-      this.accountTimerId = undefined
-      let nextDelay = ACCOUNT_REFRESH_INTERVAL
-      try {
-        const result = await this.refreshAccountsNow()
-        if (result && result.failed > 0) {
-          this.accountFailureBackoff = this.accountFailureBackoff === 0 ?
-            ACCOUNT_FAILURE_BACKOFF_MIN :
-            Math.min(this.accountFailureBackoff * 2, ACCOUNT_FAILURE_BACKOFF_MAX)
-          nextDelay = this.accountFailureBackoff
-          hilog.warn(0xFF00, "AccountRefresh",
-            `后台账号刷新存在网络失败，下一轮全局退避 ${nextDelay}ms`)
-        } else if (result) {
-          this.accountFailureBackoff = 0
-        }
-      } catch (error) {
-        this.accountFailureBackoff = this.accountFailureBackoff === 0 ?
-          ACCOUNT_FAILURE_BACKOFF_MIN :
-          Math.min(this.accountFailureBackoff * 2, ACCOUNT_FAILURE_BACKOFF_MAX)
-        nextDelay = this.accountFailureBackoff
-        hilog.warn(0xFF00, "AccountRefresh",
-          `后台账号刷新异常，下一轮全局退避 ${nextDelay}ms, reason=${(error as Error).message}`)
-      }
-      this.scheduleAccountRefresh(nextDelay)
-    }, effectiveDelay)
   }
 
   private scheduleConfigUpdateInterval(): void {

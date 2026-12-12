@@ -28,11 +28,6 @@ import { Xb_GetResourceString, Xb_ToastUtil } from "xb_components";
 import { accessControlRdb } from "../common/datasources/AccessControlRdb";
 import BackgroundDownService from "../common/utils/BackgroundDownService";
 import { RuleTemplateService } from '../common/utils/RuleTemplateService'
-import BitzNetQuotaService, { BitzNetCredentialStore,
-  BitzNetValidationResult, bitzSubscriptionHash } from "../common/utils/BitzNetQuotaService";
-import YhcAccountService, { YhcCredentialStore,
-  YhcValidationResult, isYhcRenewalPlaceholderName,
-  isYhcSubscriptionExpired } from "../common/utils/YhcAccountService";
 import IpPureService from "../common/utils/IpPureService";
 import SubscriptionCompatibilityService, {
   CompatibleSubscriptionDownload
@@ -53,19 +48,6 @@ export interface ProfileUpdateResult {
   changed: number
   unchanged: number
   reloaded: number
-}
-
-export interface ProfileQuotaRefreshResult {
-  total: number
-  refreshed: number
-  failed: number
-  unavailable: number
-}
-
-export interface AccountRefreshResult {
-  total: number
-  refreshed: number
-  failed: number
 }
 
 export interface NodeQualityBatchResult {
@@ -99,6 +81,7 @@ interface NetworkIpAddressSnapshot {
   address: string
   family: number
   port: number
+  prefixLength?: number
 }
 
 interface NetworkInterfaceSnapshot {
@@ -159,13 +142,6 @@ export class ClashViewModel {
   private appBackgroundAt: number = 0
   private foregroundRecoveryTimer: number = -1
   private foregroundRecoveryRunning: boolean = false
-  /** 避免异常订阅在修复未成功时每分钟重复下载；正常重载后节点占位会消失。 */
-  private yhcRenewalRepairAt: Map<string, number> = new Map<string, number>()
-  /**
-   * 续费修复的下载或核心重载失败后保留待重试标记。账号元数据已经恢复为
-   * 有效时，单靠“过期 -> 有效”的瞬时变化无法在下一轮再次进入修复链。
-   */
-  private yhcRenewalRepairPending: Set<string> = new Set<string>()
   /** Network callbacks arrive in bursts. A generation token makes stale
    * callbacks and a user stop harmless while one recovery is in flight. */
   private networkGeneration: number = 0
@@ -190,134 +166,51 @@ export class ClashViewModel {
   // 添加配置 url
   async addOrUpdateProfileByUrl(data: ConfigData, id: string | null) {
     const ua = AppStorage.get<ClashConfig>("clashConfig")?.["global-ua"]
-    const accountProvider = data.accountProvider ?? (data.bitzQuotaEnabled ? 'bitznet' : 'none')
-    let bitzValidation: BitzNetValidationResult | null = null
-    let yhcValidation: YhcValidationResult | null = null
-    if (accountProvider === 'bitznet') {
-      try {
-        bitzValidation = await BitzNetQuotaService.validateCredentials(
-          data.accountUsername?.trim() ?? '', data.accountPassword ?? '', data.configUrl.trim())
-      } catch (error) {
-        throw new Error(`BitzNet 账号验证失败：${(error as Error).message}`)
-      }
-    } else if (accountProvider === 'yhc') {
-      try {
-        yhcValidation = await YhcAccountService.validateCredentials(
-          data.accountUsername?.trim() ?? '', data.accountPassword ?? '')
-      } catch (error) {
-        throw new Error(`萤火虫账号验证失败：${(error as Error).message}`)
-      }
-    } else if (accountProvider !== 'none') {
-      throw new Error('请选择有效的账号服务商')
-    }
-    let profile = new Profile(ProfileType.Url, data.configUrl.trim())
-    if(id) {
+    const normalizedUrl = data.configUrl.trim()
+    let profile = new Profile(ProfileType.Url, normalizedUrl)
+    if (id) {
       const old = await this.profileRepo.query(id)
-      if(old)
-        profile = old
+      if (old) profile = old
     } else {
       // 同一订阅链接误从“新增”入口再次保存时复用原记录，避免生成两张配置卡。
-      const normalizedUrl = data.configUrl.trim()
       const duplicate = (await this.profileRepo.queryAll()).find((item: Profile): boolean =>
         item.type === ProfileType.Url && item.url.trim() === normalizedUrl)
       if (duplicate) profile = duplicate
     }
-    // 编辑已有配置时，账号验证会先拿到新的有效期；记录旧状态用于识别
-    // “过期后续费”场景。仅更新账号元数据而不重新下载 YAML，会让核心继续
-    // 使用过期期间生成的单节点充值提示配置。
-    const hadExpiredSubscription = isYhcSubscriptionExpired(profile.subscriptionInfo)
     profile.loadContext(this.context, ua)
-    profile.url = data.configUrl.trim()
+    profile.url = normalizedUrl
     profile.name = data.configName
     profile.isUpdating = data.disableUpdate
     profile.autoUpdate = data.isConfigAutoUpdate
-    profile.accountProvider = accountProvider
-    profile.accountState = accountProvider === 'none' ? 'idle' : profile.accountState
-    profile.accountError = accountProvider === 'none' ? '' : profile.accountError
-    profile.accountUpdatedAt = accountProvider === 'none' ? 0 : profile.accountUpdatedAt
-    // 保持旧版数据库字段同步，升级/降级时不会丢失 BitzNet 状态。
-    profile.bitzQuotaEnabled = accountProvider === 'bitznet'
-    if (!profile.bitzQuotaEnabled) {
-      profile.bitzQuotaState = "idle"
-      profile.bitzQuotaError = ""
-      profile.bitzQuotaUpdatedAt = 0
-    }
+    profile.accountProvider = 'none'
+    profile.accountState = 'idle'
+    profile.accountError = ''
+    profile.accountUpdatedAt = 0
+    profile.bitzQuotaEnabled = false
+    profile.bitzQuotaState = 'idle'
+    profile.bitzQuotaError = ''
+    profile.bitzQuotaUpdatedAt = 0
     // 转换为毫秒
     profile.autoUpdateDuration = convertTimeGapToMilliseconds(
       data.configAutoUpdateTimeGapValue ?? 10,
       data.configAutoUpdateTimeGapTextPickerIndex
     )
     const hasLocalConfig = await profile.check()
-    const shouldRefreshRenewedYhc = accountProvider === 'yhc' && !!yhcValidation &&
-      hadExpiredSubscription && hasLocalConfig
-    let renewedYhcConfigChanged = false
-    if (!hasLocalConfig || shouldRefreshRenewedYhc) {
+    if (!hasLocalConfig) {
       try {
-        if (accountProvider === 'bitznet' && bitzValidation) {
-          const download = await BitzNetQuotaService.downloadValidatedSubscription(
-            bitzValidation, data.configUrl.trim())
-          if (download.format === 'v2ray') {
-            download.content = await this.socketProxy.convertV2RaySubscription(download.content)
-            download.proxyCount = BitzNetQuotaService.validateSubscriptionContent(download.content)
-            download.contentHash = bitzSubscriptionHash(download.content)
-          }
-          await profile.saveIfChanged(download.content, async (c) => await this.VailConfig(c))
-          this.markSubscriptionSuccess(profile, 'Clash YAML', download.proxyCount)
-        } else {
-          renewedYhcConfigChanged = await this.updateCompatibleSubscription(profile)
-        }
+        await this.updateCompatibleSubscription(profile)
       } catch (error) {
-        if (shouldRefreshRenewedYhc) {
-          const reason = SubscriptionCompatibilityService.sanitizeReason((error as Error).message)
-          this.markSubscriptionFailure(profile, reason)
-          hilog.warn(0xC012, 'AccountRefresh',
-            `萤火虫续费后编辑路径订阅刷新失败，保留旧配置 profileId=${profile.id}, reason=${reason}`)
-        } else {
-          throw error instanceof Error ? error : new Error(`${error}`)
-        }
+        throw error instanceof Error ? error : new Error(`${error}`)
       }
     }
-    const isExists = await profile.check();
+    const isExists = await profile.check()
     let value: number
-    if (isExists) { // 本地文件存在
-      if (accountProvider === 'bitznet' && bitzValidation) {
-        profile.subscriptionInfo = bitzValidation.subscriptionInfo
-        profile.accountState = hadExpiredSubscription ? "restored" : "ok"
-        profile.accountError = ""
-        profile.accountUpdatedAt = bitzValidation.subscriptionInfo.updatedAt
-        profile.bitzQuotaState = profile.accountState
-        profile.bitzQuotaError = profile.accountError
-        profile.bitzQuotaUpdatedAt = profile.accountUpdatedAt
-        await BitzNetCredentialStore.save(profile.id, data.accountUsername?.trim() ?? '',
-          data.accountPassword ?? '', bitzValidation.authorization, bitzValidation.apiBase,
-          bitzValidation.subscriptionUrl)
-        await YhcCredentialStore.remove(profile.id)
-      } else if (accountProvider === 'yhc' && yhcValidation) {
-        profile.subscriptionInfo = yhcValidation.subscriptionInfo
-        profile.accountState = hadExpiredSubscription ? "restored" : "ok"
-        profile.accountError = ""
-        profile.accountUpdatedAt = yhcValidation.subscriptionInfo.updatedAt
-        await YhcCredentialStore.save(profile.id, data.accountUsername?.trim() ?? '',
-          data.accountPassword ?? '', yhcValidation.accessToken, yhcValidation.apiBase,
-          yhcValidation.tokenExpiresAt)
-        await BitzNetCredentialStore.remove(profile.id)
-      } else {
-        await BitzNetCredentialStore.remove(profile.id)
-        await YhcCredentialStore.remove(profile.id)
-      }
+    if (isExists) {
       value = await this.profileRepo.addOrUpdate(profile)
-      if (shouldRefreshRenewedYhc) {
-        const appConfig = AppStorage.get<AppConfig>('appConfig') || cardManager.getAppConfig()
-        if (appConfig?.currentProfileId === profile.id) {
-          const loaded = await this.loadConfig(false, '萤火虫续费-编辑保存')
-          hilog.info(0xC012, 'AccountRefresh',
-            `萤火虫续费编辑保存后重载 profileId=${profile.id}, changed=${renewedYhcConfigChanged}, loaded=${loaded}`)
-        }
-      }
     } else {
       value = -1
-      console.error("ClashBox文件保存失败");
-      Xb_ToastUtil.showToast({message: "文件保存失败！"})
+      console.error("ClashBox文件保存失败")
+      Xb_ToastUtil.showToast({ message: "文件保存失败！" })
     }
     EventHub.sendEvent(EventKey.FetchProfile, null)
     console.info("EditConfig&UpdateConfig&ConfigSort", `文件名${profile.name} 保存结果: ${value}`)
@@ -424,27 +317,7 @@ export class ClashViewModel {
           profile.subscriptionCheckedAt = Date.now()
           await this.profileRepo.addOrUpdate(profile)
           profile.loadContext(this.context, ua)
-          let changed: boolean
-          if (profile.accountProvider === 'bitznet') {
-            const download = await BitzNetQuotaService.downloadSubscription(profile.id, profile.url)
-            if (download.format === 'v2ray') {
-              download.content = await this.socketProxy.convertV2RaySubscription(download.content)
-              download.proxyCount = BitzNetQuotaService.validateSubscriptionContent(download.content)
-              download.contentHash = bitzSubscriptionHash(download.content)
-            }
-            hilog.warn(0xC012, 'BitzSubscription',
-              `stage=atomic_save_start profileId=${profile.id}`)
-            changed = await profile.saveIfChanged(download.content, (c) => this.VailConfig(c))
-            hilog.warn(0xC012, 'BitzSubscription',
-              `stage=atomic_save_ok profileId=${profile.id}, changed=${changed}`)
-            profile.subscriptionInfo = download.subscriptionInfo
-            this.markSubscriptionSuccess(profile, 'Clash YAML', download.proxyCount)
-            hilog.info(0xC012, 'BitzSubscription',
-              `稳定订阅校验成功 profileId=${profile.id}, nodes=${download.proxyCount}, ` +
-              `hash=${download.contentHash}, changed=${changed}`)
-          } else {
-            changed = await this.updateCompatibleSubscription(profile)
-          }
+          const changed = await this.updateCompatibleSubscription(profile)
           await this.profileRepo.addOrUpdate(profile)
           result.updated = 1
           result.changed = changed ? 1 : 0
@@ -459,9 +332,8 @@ export class ClashViewModel {
           this.markSubscriptionFailure(profile, reason)
           await this.profileRepo.addOrUpdate(profile)
           EventHub.sendEvent(EventKey.FetchProfile, null)
-          hilog.error(0xC012, 'BitzSubscription',
+          hilog.error(0xC012, 'SubscriptionCompat',
             `stage=profile_update_failed profileId=${profile.id}, reason=${reason}`)
-          console.error(`BitzSubscription stage=profile_update_failed profileId=${profile.id}, reason=${reason}`)
           if (this.context && showToast) {
             Xb_ToastUtil.showToast({
               message: `${Xb_GetResourceString($r('app.string.Configuration'), this.context)} ${profile.name} ` +
@@ -473,7 +345,7 @@ export class ClashViewModel {
       } else {
         result.failed = 1
         const reason = profile ? '当前配置未启用在线订阅更新' : '配置数据库暂时未返回目标配置'
-        console.error(`BitzSubscription stage=profile_lookup_failed profileId=${id}, reason=${reason}`)
+        hilog.error(0xC012, 'SubscriptionCompat', `stage=profile_lookup_failed profileId=${id}, reason=${reason}`)
         if (this.context && showToast) {
           Xb_ToastUtil.showToast({ message: `订阅更新失败：${reason}；本地配置保持不变`, duration: 5000 })
         }
@@ -489,27 +361,7 @@ export class ClashViewModel {
             p.subscriptionCheckedAt = Date.now()
             await this.profileRepo.addOrUpdate(p)
             p.loadContext(this.context, ua)
-            let changed: boolean
-            if (p.accountProvider === 'bitznet') {
-              const download = await BitzNetQuotaService.downloadSubscription(p.id, p.url)
-              if (download.format === 'v2ray') {
-                download.content = await this.socketProxy.convertV2RaySubscription(download.content)
-                download.proxyCount = BitzNetQuotaService.validateSubscriptionContent(download.content)
-                download.contentHash = bitzSubscriptionHash(download.content)
-              }
-              hilog.warn(0xC012, 'BitzSubscription',
-                `stage=atomic_save_start profileId=${p.id}`)
-              changed = await p.saveIfChanged(download.content, async (c) => await this.VailConfig(c))
-              hilog.warn(0xC012, 'BitzSubscription',
-                `stage=atomic_save_ok profileId=${p.id}, changed=${changed}`)
-              p.subscriptionInfo = download.subscriptionInfo
-              this.markSubscriptionSuccess(p, 'Clash YAML', download.proxyCount)
-              hilog.info(0xC012, 'BitzSubscription',
-                `稳定订阅校验成功 profileId=${p.id}, nodes=${download.proxyCount}, ` +
-                `hash=${download.contentHash}, changed=${changed}`)
-            } else {
-              changed = await this.updateCompatibleSubscription(p)
-            }
+            const changed = await this.updateCompatibleSubscription(p)
             await this.profileRepo.addOrUpdate(p)
             result.updated++
             if (changed) {
@@ -524,7 +376,7 @@ export class ClashViewModel {
             const reason = SubscriptionCompatibilityService.sanitizeReason((error as Error)?.message ?? `${error}`)
             this.markSubscriptionFailure(p, reason)
             await this.profileRepo.addOrUpdate(p)
-            hilog.error(0xC012, 'BitzSubscription',
+            hilog.error(0xC012, 'SubscriptionCompat',
               `stage=profile_update_failed profileId=${p.id}, reason=${reason}`)
           }
         }
@@ -541,204 +393,12 @@ export class ClashViewModel {
       if (loaded) {
         result.reloaded = 1
       } else {
-        hilog.error(0xC012, 'BitzSubscription', '新配置已原子保存，但运行中核心热重载失败')
+        hilog.error(0xC012, 'SubscriptionCompat', '新配置已原子保存，但运行中核心热重载失败')
       }
     }
     return result
   }
 
-  async refreshProfileSubscriptionInfo(id: string | null = null): Promise<ProfileQuotaRefreshResult> {
-    const ua = AppStorage.get<ClashConfig>("clashConfig")?.["global-ua"]
-    const profiles = id ? [await this.getProfile(id)] : await this.getProfiles()
-    const targets: Profile[] = []
-    for (const profile of profiles) {
-      if (profile && profile.type === ProfileType.Url) {
-        targets.push(profile)
-      }
-    }
-    const result: ProfileQuotaRefreshResult = {
-      total: targets.length,
-      refreshed: 0,
-      failed: 0,
-      unavailable: 0
-    }
-    for (const profile of targets) {
-      try {
-        profile.loadContext(this.context, ua)
-        const refreshed = await profile.refreshSubscriptionInfo()
-        if (refreshed) {
-          await this.profileRepo.addOrUpdate(profile)
-          result.refreshed++
-        } else {
-          result.unavailable++
-        }
-      } catch (error) {
-        result.failed++
-        hilog.warn(0xC012, 'ClashViewModel',
-          `额度刷新失败，保留上次数据，profileId=${profile.id}, reason=${(error as Error).message}`)
-      }
-    }
-    if (result.refreshed > 0) {
-      EventHub.sendEvent(EventKey.FetchProfile, null)
-    }
-    return result
-  }
-
-  async refreshAccountProfiles(id: string | null = null,
-    backgroundPreferredOnly: boolean = false): Promise<AccountRefreshResult> {
-    const profiles = id ? [await this.getProfile(id)] : await this.getProfiles()
-    const targets: Profile[] = []
-    for (const profile of profiles) {
-      if (profile && profile.type === ProfileType.Url && profile.accountProvider !== 'none') {
-        targets.push(profile)
-      }
-    }
-    const result: AccountRefreshResult = { total: targets.length, refreshed: 0, failed: 0 }
-    // 账号资料刷新是轻量接口，订阅 YAML 刷新则是重操作。只有检测到
-    // “之前已过期、现在恢复有效”时才触发一次订阅重下载，避免每分钟
-    // 账号保活都重复拉取订阅，同时修复续费后核心仍停留在过期占位节点的问题。
-    const profilesNeedingSubscriptionRepair: string[] = []
-    for (let targetIndex = 0; targetIndex < targets.length; targetIndex++) {
-      const profile = targets[targetIndex]
-      const previousAccountState: string = profile.accountState
-      const previousSubscriptionExpired = isYhcSubscriptionExpired(profile.subscriptionInfo)
-      let stopBackgroundScan = false
-      try {
-        if (profile.accountProvider === 'yhc') {
-          const refreshed = await YhcAccountService.refresh(profile.id, backgroundPreferredOnly)
-          profile.subscriptionInfo = refreshed.subscriptionInfo
-        } else {
-          profile.subscriptionInfo = await BitzNetQuotaService.refresh(
-            profile.id, profile.url, !backgroundPreferredOnly, backgroundPreferredOnly)
-        }
-        profile.accountState = "ok"
-        profile.accountError = ""
-        profile.accountUpdatedAt = profile.subscriptionInfo.updatedAt
-        const renewed = profile.accountProvider === 'yhc' && previousSubscriptionExpired &&
-          !isYhcSubscriptionExpired(profile.subscriptionInfo)
-        if (renewed) profile.accountState = 'restored'
-        const retryPendingRepair = profile.accountProvider === 'yhc' &&
-          (this.yhcRenewalRepairPending.has(profile.id) || profile.subscriptionPendingRepair) &&
-          (profile.subscriptionRetryAt === 0 || Date.now() >= profile.subscriptionRetryAt) &&
-          Date.now() - (this.yhcRenewalRepairAt.get(profile.id) ?? 0) >= 10 * 60 * 1000
-        const staleRenewalNode = !renewed && !retryPendingRepair &&
-          await this.hasStaleYhcRenewalPlaceholder(profile)
-        if (renewed || retryPendingRepair || staleRenewalNode) {
-          this.yhcRenewalRepairPending.add(profile.id)
-          profilesNeedingSubscriptionRepair.push(profile.id)
-          hilog.info(0xC012, 'AccountRefresh',
-            `检测到萤火虫续费恢复、待重试任务或旧占位节点，排队刷新订阅 profileId=${profile.id}`)
-        }
-        result.refreshed++
-      } catch (error) {
-        const reason: string = (error as Error).message || '账号资料刷新失败'
-        const transientFailure = BitzNetQuotaService.isTransientError(reason)
-        // API 节点偶发超时/限流时保留已确认的登录状态，避免把有效账号
-        // 短暂刷成“登录异常”。BitzNet 服务内部已做一次延迟重试，仍失败
-        // 才进入这里；明确的 401/403 和凭据错误仍然显示异常。
-        if (transientFailure) {
-          if (previousAccountState === 'ok' || previousAccountState === 'restored') {
-            profile.accountState = previousAccountState
-            profile.accountError = ''
-          } else {
-            // 首次读取尚未成功时也不要把网关故障称作登录失败；保留真实的
-            // “服务暂不可用”状态，下一轮定时刷新成功后自然切换为 ok。
-            profile.accountState = 'unavailable'
-            profile.accountError = reason
-          }
-          hilog.warn(0xc012, 'AccountRefresh',
-            `账号资料暂时不可达，未判定为凭据失效，profileId=${profile.id}, reason=${reason}`)
-          // DNS、路由和 TLS 连接故障通常影响整个当前网络。周期任务在首个
-          // 临时故障后结束本轮，避免继续扫描其他账号和备用域名。
-          stopBackgroundScan = backgroundPreferredOnly
-        } else {
-          profile.accountState = "error"
-          profile.accountError = reason
-        }
-        result.failed++
-        hilog.warn(0xC012, 'AccountRefresh',
-          `账号资料刷新失败，保留上次数据，provider=${profile.accountProvider}, ` +
-          `profileId=${profile.id}, reason=${BitzNetQuotaService.sanitizeLogReason(reason)}`)
-      }
-      profile.bitzQuotaEnabled = profile.accountProvider === 'bitznet'
-      profile.bitzQuotaState = profile.bitzQuotaEnabled ? profile.accountState : 'idle'
-      profile.bitzQuotaError = profile.bitzQuotaEnabled ? profile.accountError : ''
-      profile.bitzQuotaUpdatedAt = profile.bitzQuotaEnabled ? profile.accountUpdatedAt : 0
-      await this.profileRepo.addOrUpdate(profile)
-      if (stopBackgroundScan) {
-        hilog.warn(0xC012, 'AccountRefresh',
-          `后台刷新遇到全局网络故障，停止本轮剩余 ${targets.length - targetIndex - 1} 个账号`)
-        break
-      }
-    }
-    // 先把最新账号状态落库，再下载订阅，避免下载期间另一条刷新链将旧状态
-    // 写回数据库。updateProfileConfig 内部会在当前 VPN 运行时自动热重载。
-    for (const profileId of profilesNeedingSubscriptionRepair) {
-      this.yhcRenewalRepairAt.set(profileId, Date.now())
-      try {
-        const updateResult = await this.updateProfileConfig(profileId, false)
-        const appConfig = AppStorage.get<AppConfig>('appConfig') || cardManager.getAppConfig()
-        // updateProfileConfig 仅在 VPN 运行且文件变化时自动热重载；续费修复还要
-        // 覆盖“文件已是34节点、核心/UI仍是旧占位节点”和“VPN当前关闭”两种情况。
-        let coreReloaded = updateResult.reloaded > 0
-        if (appConfig?.currentProfileId === profileId && !coreReloaded && updateResult.failed === 0) {
-          coreReloaded = await this.loadConfig(false, '萤火虫续费自动修复')
-        }
-        if (updateResult.failed > 0) {
-          hilog.warn(0xC012, 'AccountRefresh',
-            `萤火虫续费后订阅刷新失败，保留原配置 profileId=${profileId}`)
-        } else if (appConfig?.currentProfileId === profileId && !coreReloaded) {
-          hilog.warn(0xC012, 'AccountRefresh',
-            `萤火虫续费后核心重载失败，保留自动重试 profileId=${profileId}`)
-        } else {
-          this.yhcRenewalRepairPending.delete(profileId)
-          hilog.info(0xC012, 'AccountRefresh',
-            `萤火虫续费后订阅刷新完成 profileId=${profileId}, changed=${updateResult.changed}, ` +
-            `reloaded=${coreReloaded}`)
-        }
-      } catch (error) {
-        hilog.warn(0xC012, 'AccountRefresh',
-          `萤火虫续费后订阅刷新异常，保留原配置 profileId=${profileId}, reason=${(error as Error).message}`)
-      }
-    }
-    if (targets.length > 0) {
-      EventHub.sendEvent(EventKey.FetchProfile, null)
-    }
-    return result
-  }
-
-  /**
-   * 兼容修复安装前已经出现的状态，以及首次续费刷新失败后的重启状态：账号
-   * 已有效，但当前核心仍展示服务商下发的“续费/充值”占位节点。只按核心中
-   * 的明确占位文案触发，不依赖可能已被失败请求改写的订阅诊断字段。
-   */
-  private async hasStaleYhcRenewalPlaceholder(profile: Profile): Promise<boolean> {
-    if (profile.accountProvider !== 'yhc' || isYhcSubscriptionExpired(profile.subscriptionInfo)) return false
-    const previousAttempt = this.yhcRenewalRepairAt.get(profile.id) ?? 0
-    if (Date.now() - previousAttempt < 10 * 60 * 1000) return false
-    const appConfig = AppStorage.get<AppConfig>('appConfig') || cardManager.getAppConfig()
-    if (appConfig?.currentProfileId !== profile.id || !await this.socketProxy.isCoreReady()) return false
-    try {
-      const clashConfig = AppStorage.get<ClashConfig>('clashConfig') || cardManager.getClashConfig()
-      const groups = await this.getProxyGroups(clashConfig?.mode ?? ProxyMode.Rule)
-      const names: string[] = []
-      for (const group of groups) {
-        for (const item of group.proxies) {
-          if (!names.includes(item.name)) names.push(item.name)
-        }
-      }
-      const hasRenewalPlaceholder = names.some((name: string): boolean =>
-        isYhcRenewalPlaceholderName(name))
-      return hasRenewalPlaceholder
-    } catch (_) {
-      return false
-    }
-  }
-
-  /** 兼容旧调用入口。 */
-  async refreshBitzNetQuota(id: string | null = null): Promise<AccountRefreshResult> {
-    return await this.refreshAccountProfiles(id)
-  }
   async VailConfig(config: string): Promise<string>{
     return await this.socketProxy.vailConfig(config)
   }
@@ -919,23 +579,43 @@ export class ClashViewModel {
     })
   delayMap: Map<string, DelayInfo> = this.delayRunner.results
 
+  private static readonly INFO_NODE_PATTERN: RegExp =
+    /(剩余流量|到期时间|套餐到期|过期时间|重置剩余|距离下次|官网|最新网址|更新订阅|使用说明|流量重置|traffic|expire)/i
+
+  private isInfoPseudoNode(name: string): boolean {
+    return ClashViewModel.INFO_NODE_PATTERN.test(name)
+  }
+
   private async probeNodeDelayWithFallback(name: string): Promise<NodeDelayProbe> {
+    if (this.isInfoPseudoNode(name)) {
+      return {
+        value: -1, elapsedMs: 0, source: '跳过信息节点', fallbackUsed: false,
+        errorCode: 'connection', primaryErrorCode: 'connection', fallbackErrorCode: '',
+        diagnostic: '订阅信息占位节点，已跳过测速'
+      }
+    }
     const primaryUrl = normalizeDelayTestUrl(AppStorage.get<AppConfig>('appConfig')?.testUrl ?? '')
     // A batch probe is a quick reachability filter, not a full bandwidth test.
-    // Five seconds keeps a dead node from holding one of six slots for too long;
-    // the independent fallback still protects nodes whose first target is
-    // incompatible with the exit path.
-    const primary = await this.socketProxy.healthCheckDetailed(name, primaryUrl, 5000)
+    // Three seconds keeps dead nodes from blocking the six worker slots for too long;
+    // the independent fallback still protects nodes whose first target is incompatible.
+    const primary = await this.socketProxy.healthCheckDetailed(name, primaryUrl, 3000)
     if (primary.value > 0) {
       return {
         value: primary.value, elapsedMs: primary.elapsedMs, source: '主测速源',
         fallbackUsed: false, diagnostic: '主测速源连接成功'
       }
     }
+    const primaryCode = primary.errorCode ?? 'connection'
+    if (primaryCode === 'dns' || primaryCode === 'refused' || primaryCode === 'missing') {
+      return {
+        value: -1, elapsedMs: primary.elapsedMs ?? 0, source: '主测速源', fallbackUsed: false,
+        errorCode: primaryCode, primaryErrorCode: primaryCode, fallbackErrorCode: '',
+        diagnostic: `主测速源快速失败（${primaryCode}）`
+      }
+    }
     const fallbackUrl = primaryUrl.includes('cloudflare.com') ?
       'https://www.gstatic.com/generate_204' : 'https://cp.cloudflare.com/generate_204'
-    const fallback = await this.socketProxy.healthCheckDetailed(name, fallbackUrl, 5000)
-    const primaryCode = primary.errorCode ?? 'connection'
+    const fallback = await this.socketProxy.healthCheckDetailed(name, fallbackUrl, 2500)
     const fallbackCode = fallback.errorCode ?? 'connection'
     if (fallback.value > 0) {
       return {
@@ -1188,12 +868,28 @@ export class ClashViewModel {
     }
   }
 
+  private nodeQualityCancelled: boolean = false
+
+  async cancelDailyExperienceTest(): Promise<void> {
+    this.nodeQualityCancelled = true
+    this.delayRunner.cancelBatch()
+    try {
+      await this.socketProxy.cancelNodeQuality()
+    } catch (_) {
+      // 核心当前未在运行质量探测时忽略取消错误
+    }
+    AppStorage.setOrCreate('nodeDelayBatchRunning', false)
+    AppStorage.setOrCreate('nodeQualityTestRunning', false)
+    AppStorage.setOrCreate('nodeQualityTestProgress', '')
+  }
+
   async testDailyExperience(profile: Profile, group: ProxyGroup,
     list: ProxyItem[], candidateLimit: number = 3,
     measurementMode: NodeQualityMode = 'bandwidth_economy'): Promise<NodeQualityBatchResult> {
     if (this.nodeQualityRunning) throw new Error('已有节点质量测试正在运行')
     if (!this.vpnStarted) throw new Error('请先启动VPN')
     this.nodeQualityRunning = true
+    this.nodeQualityCancelled = false
     AppStorage.setOrCreate('nodeQualityTestRunning', true)
     AppStorage.setOrCreate('nodeQualityTestProgress', '准备中 · 0%')
     let pendingDelayResults: NodeDelayResult[] = []
@@ -1201,12 +897,14 @@ export class ClashViewModel {
     try {
       // 进度先展示，等待其他网络探测最多 2 秒，避免点击后长时间没有反馈。
       await this.waitForAutomaticNetworkChecks(8, false)
+      if (this.nodeQualityCancelled) throw new Error('测速已停止')
       AppStorage.setOrCreate('nodeQualityTestProgress', '检测延迟 · 0–25%')
       this.ensureNodeQualityCache()
       // Keep both the old delay values and the old quality values visible until
       // the entire run is ready to commit.  This is important when the user
       // leaves and re-enters the page halfway through the run.
       const delays = await this.testAllDelay(list, false)
+      if (this.nodeQualityCancelled) throw new Error('测速已停止')
       pendingDelayResults = delays
       const reachableItems = list.filter((item: ProxyItem): boolean =>
         delays.some((delay: NodeDelayResult): boolean => delay.name === item.name && delay.status === 'ok'))
@@ -1235,6 +933,7 @@ export class ClashViewModel {
       AppStorage.setOrCreate('nodeQualityTestProgress', `快速实测 0/${candidates.length} · 25%`)
       const batch = await this.runNodeQualityBatchLocked(profile, group, candidates,
         measurementMode, false, '快速实测', 25, 75, false, successLimit, 3)
+      if (this.nodeQualityCancelled) throw new Error('测速已停止')
       const ranked = batch.results.filter((result: NodeQualityResult): boolean => result.status === 'ok')
       ranked.forEach((result: NodeQualityResult): void => {
         const delay = delays.find((item: NodeDelayResult): boolean => item.name === result.name)
@@ -1376,6 +1075,7 @@ export class ClashViewModel {
     }
     let index = 0
     while (index < items.length) {
+      if (this.nodeQualityCancelled) break
       const width = Math.max(1, Math.min(Math.floor(parallelism), items.length - index))
       const currentItems = items.slice(index, index + width)
       const current = await Promise.all(currentItems.map((item: ProxyItem): Promise<NodeQualityBatchExecution> =>
@@ -1473,8 +1173,6 @@ export class ClashViewModel {
       }
     }
     await this.profileRepo.delete(id)
-    await BitzNetCredentialStore.remove(id)
-    await YhcCredentialStore.remove(id)
     EventHub.sendEvent(EventKey.FetchProfile, null)
   }
   async getConnections(){
@@ -2103,10 +1801,60 @@ export class ClashViewModel {
    * when the key is unchanged; the recovery path is scheduled only after the
    * physical interface snapshot differs from the one installed in mihomo.
    */
+  /**
+   * Resolve the active underlying physical network handle. Once VPN is up,
+   * connection.getDefaultNet() may report vpn-tun / BEARER_VPN on some HarmonyOS
+   * builds; fall back to getAllNets() so Mihomo always receives a real physical
+   * interface and DNS server list rather than the TUN interface itself.
+   */
+  private async resolvePhysicalNetHandle(): Promise<connection.NetHandle | null> {
+    const isUsablePhysical = async (handle: connection.NetHandle): Promise<boolean> => {
+      if (!handle || handle.netId <= 0) return false
+      try {
+        const properties = await connection.getConnectionProperties(handle)
+        const capabilities = await connection.getNetCapabilities(handle)
+        const ifaceName = properties.interfaceName ?? ''
+        if (!ifaceName || ifaceName === 'vpn-tun' || ifaceName.startsWith('tun')) return false
+        if (capabilities.bearerTypes.includes(connection.NetBearType.BEARER_VPN)) return false
+        const hasIpv4 = properties.linkAddresses.some((item) => item.address.family === 1)
+        return hasIpv4
+      } catch (_) {
+        return false
+      }
+    }
+    try {
+      const defaultNet = await connection.getDefaultNet()
+      if (await isUsablePhysical(defaultNet)) {
+        return defaultNet
+      }
+    } catch (_) {
+      // Fall through to scanning all active networks.
+    }
+    try {
+      const allNets = await connection.getAllNets()
+      let cellularCandidate: connection.NetHandle | null = null
+      for (const candidate of allNets) {
+        if (!(await isUsablePhysical(candidate))) continue
+        const capabilities = await connection.getNetCapabilities(candidate)
+        if (capabilities.bearerTypes.includes(connection.NetBearType.BEARER_WIFI) ||
+          capabilities.bearerTypes.includes(connection.NetBearType.BEARER_ETHERNET)) {
+          return candidate
+        }
+        if (!cellularCandidate) {
+          cellularCandidate = candidate
+        }
+      }
+      return cellularCandidate
+    } catch (_) {
+      return null
+    }
+  }
+
   async pollDefaultNetworkGeneration(reason: string = 'network poll'): Promise<void> {
     if (!this.vpnStarted || !this.vpnExpectedRunning) return
     try {
-      const netHandle = await connection.getDefaultNet()
+      const netHandle = await this.resolvePhysicalNetHandle()
+      if (!netHandle) return
       const properties = await connection.getConnectionProperties(netHandle)
       const capabilities = await connection.getNetCapabilities(netHandle)
       const interfaceName = properties.interfaceName
@@ -2199,7 +1947,11 @@ export class ClashViewModel {
 
   private async refreshPhysicalInterfaces(generation: number): Promise<boolean> {
     try {
-      const netHandle = await connection.getDefaultNet()
+      const netHandle = await this.resolvePhysicalNetHandle()
+      if (!netHandle) {
+        hilog.warn(0xA003, 'NetworkRecovery', '未找到可用的底层物理网络接口')
+        return false
+      }
       // ArkTS does not support destructuring declarations. These two reads
       // describe the same immutable NetHandle and are cheap compared with the
       // following native RPC.
@@ -2217,7 +1969,8 @@ export class ClashViewModel {
           const ipAddress: NetworkIpAddressSnapshot = {
             address: item.address.address,
             family: 4,
-            port: 0
+            port: 0,
+            prefixLength: item.prefixLength
           }
           return { iface: interfaceName, macAddress: '', ipAddress: ipAddress }
         })
@@ -2226,6 +1979,10 @@ export class ClashViewModel {
           `默认网络没有可用 IPv4 iface=${interfaceName}, netId=${netHandle.netId}`)
         return false
       }
+      const physicalDnses: string[] = (properties.dnses ?? [])
+        .filter((item) => item.family === 1 && !!item.address &&
+          !item.address.startsWith('172.19.0.') && item.address !== '127.0.0.1')
+        .map((item): string => item.address.trim())
       const bearer = capabilities.bearerTypes.map((item): string => `${item}`).join(',')
       const networkKey = `${netHandle.netId}|${interfaceName}|${bearer}|` +
         addresses.map((item): string => item.ipAddress.address).join(',')
@@ -2233,10 +1990,21 @@ export class ClashViewModel {
       const changed = previousKey.length > 0 && previousKey !== networkKey
       const interfaceError = await this.socketProxy.setNetInterfaces(addresses)
       if (interfaceError) throw new Error(interfaceError)
+      if (changed || previousKey.length === 0) {
+        // Push real physical DNS servers into Mihomo and flush pooled DoH/DNS
+        // client connections so in-flight or idle lookups from the old network
+        // generation cannot stall subsequent domain resolution.
+        try {
+          await this.socketProxy.updateDns(physicalDnses)
+        } catch (dnsError) {
+          hilog.warn(0xA003, 'NetworkRecovery',
+            `刷新系统 DNS 失败：${(dnsError as Error).message}`)
+        }
+      }
       this.activePhysicalNetworkKey = networkKey
       hilog.info(0xA003, 'NetworkRecovery',
         `网络接口已更新 generation=${generation}, netId=${netHandle.netId}, iface=${interfaceName}, ` +
-        `bearer=${bearer}, ipv4=${addresses.length}, changed=${changed}`)
+        `bearer=${bearer}, ipv4=${addresses.length}, dns=${physicalDnses.length}, changed=${changed}`)
       return changed
     } catch (error) {
       hilog.debug(0xA003, 'NetworkRecovery', `读取物理接口快照失败：${(error as Error).message}`)
@@ -2694,11 +2462,18 @@ export class ClashViewModel {
     return normalized.includes('rpc连接已关闭') ||
       normalized.includes('rpc connection closed') ||
       normalized.includes('connection reset') ||
+      normalized.includes('connection refused') ||
+      normalized.includes('econnrefused') ||
+      normalized.includes('connect failed') ||
+      normalized.includes('no such file') ||
+      normalized.includes('enoent') ||
       normalized.includes('broken pipe') ||
       normalized.includes('请求超时') ||
       normalized.includes('request timeout') ||
       normalized.includes('vpn服务未启动') ||
-      normalized.includes('vpn service is not running')
+      normalized.includes('vpn service is not running') ||
+      normalized.includes('核心未就绪') ||
+      normalized.includes('核心正在重载')
   }
 
   async loadConfig(patch: boolean = true, name?: string): Promise<boolean> {

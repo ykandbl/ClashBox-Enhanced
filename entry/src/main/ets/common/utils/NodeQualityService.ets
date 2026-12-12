@@ -234,7 +234,9 @@ export function nodeQualityCacheKey(profileId: string, group: string, name: stri
 export function nodeQualityBrief(result?: NodeQualityResult): string {
   if (!result) return ''
   if (isBandwidthMode(result.mode) && result.mode !== 'bandwidth_single_sustained' &&
-    result.mode !== 'bandwidth_multi_sustained') return '旧版测速结果，请重测'
+    result.mode !== 'bandwidth_multi_sustained' && result.mode !== 'bandwidth_economy') {
+    return '旧版测速结果，请重测'
+  }
   if (result.status === 'testing') return isBandwidthMode(result.mode) ? '持续测速中（约10–15秒）' : '稳定性检测中'
   if (result.status !== 'ok') return result.errorMessage || '质量检测失败'
   if ((result.experienceRank ?? 0) > 0) {

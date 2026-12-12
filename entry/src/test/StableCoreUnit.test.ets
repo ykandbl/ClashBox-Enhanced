@@ -1,10 +1,7 @@
 import { describe, it, expect } from '@ohos/hypium'
 import { Profile, ProfileType, SubscriptionInfo } from 'proxy_core'
 import { formatQuotaBytes } from '../main/ets/common/utils/QuotaFormatUtil'
-import { bitzClashSubscriptionUrl, bitzSubscriptionHash, BitzNetQuotaService, normalizeBitzSubscriptionUrl } from '../main/ets/common/utils/BitzNetQuotaService'
 import SubscriptionCompatibilityService from '../main/ets/common/utils/SubscriptionCompatibilityService'
-import { isYhcRenewalPlaceholderName,
-  isYhcSubscriptionExpired } from '../main/ets/common/utils/YhcAccountService'
 import NodeQualityService, { medianNumber, nodeQualityCacheKey, selectQualityCandidates,
   autoFailoverHistoryScore, dailyExperienceScore, summarizeNodeQualityHistory,
   transferSpeedMbps } from '../main/ets/common/utils/NodeQualityService'
@@ -45,75 +42,6 @@ export default function stableCoreUnitTest() {
       expect(profile.subscriptionError).assertEqual('')
       expect(profile.subscriptionPendingRepair).assertFalse()
       expect(profile.subscriptionRetryAt).assertEqual(0)
-    })
-
-    it('detectsYhcExpiryTransitionWithoutTreatingUnknownAsExpired', 0, () => {
-      const expired = new SubscriptionInfo()
-      expired.state = 'account-expired'
-      expect(isYhcSubscriptionExpired(expired, 2000)).assertTrue()
-      const renewed = new SubscriptionInfo()
-      renewed.state = 'unlimited'
-      renewed.expire = 3
-      expect(isYhcSubscriptionExpired(renewed, 2000)).assertFalse()
-      expect(isYhcSubscriptionExpired(new SubscriptionInfo(), 2000)).assertFalse()
-    })
-
-    it('recognizesYhcRenewalPlaceholderNodes', 0, () => {
-      expect(isYhcRenewalPlaceholderName('订阅已到期，请充值后使用')).assertTrue()
-      expect(isYhcRenewalPlaceholderName('套餐过期，请续费')).assertTrue()
-      expect(isYhcRenewalPlaceholderName('Hong Kong 01')).assertFalse()
-    })
-
-    it('matchesBitzNetOfficialDjb2SubscriptionHash', 0, () => {
-      expect(bitzSubscriptionHash('proxies:\n  - name: fixture\n')).assertEqual('61409a4')
-    })
-
-    it('upgradesPanelHttpSubscriptionWithoutChangingItsToken', 0, () => {
-      expect(normalizeBitzSubscriptionUrl('http://panel.example/api/sub?token=fixture&flag=clash'))
-        .assertEqual('https://panel.example/api/sub?token=fixture&flag=clash')
-      expect(normalizeBitzSubscriptionUrl(' HTTPS://panel.example/api/sub?token=fixture '))
-        .assertEqual('https://panel.example/api/sub?token=fixture')
-      expect(normalizeBitzSubscriptionUrl('file:///config.yaml')).assertEqual('')
-      expect(normalizeBitzSubscriptionUrl('https://user@third.example/sub')).assertEqual('')
-    })
-
-    it('explicitlyRequestsClashYamlInsteadOfDefaultBase64Links', 0, () => {
-      expect(bitzClashSubscriptionUrl('http://panel.example/sub?token=fixture'))
-        .assertEqual('https://panel.example/sub?token=fixture&flag=clash')
-      expect(bitzClashSubscriptionUrl('https://panel.example/sub?flag=v2ray&token=a%2Bb#ignored'))
-        .assertEqual('https://panel.example/sub?token=a%2Bb&flag=clash')
-      expect(bitzClashSubscriptionUrl('file:///config.yaml')).assertEqual('')
-    })
-
-    it('redactsSubscriptionUrlAndLongTokenFromDiagnosticReason', 0, () => {
-      const longToken = 'a'.repeat(160)
-      const reason = BitzNetQuotaService.sanitizeLogReason(
-        `request https://TARGET.example/sub?token=private failed ${longToken}`)
-      expect(reason.includes('TARGET.example')).assertFalse()
-      expect(reason.includes(longToken)).assertFalse()
-      expect(reason.includes('[url]')).assertTrue()
-      expect(reason.includes('[secret]')).assertTrue()
-    })
-
-    it('distinguishesTransientBitzGatewayErrorsFromCredentialFailures', 0, () => {
-      expect(BitzNetQuotaService.isTransientError('连接超时')).assertTrue()
-      expect(BitzNetQuotaService.isTransientError('额度接口 HTTP 429')).assertTrue()
-      expect(BitzNetQuotaService.isTransientError('额度接口 HTTP 503')).assertTrue()
-      expect(BitzNetQuotaService.isTransientError('Failed to connect to host')).assertTrue()
-      expect(BitzNetQuotaService.isTransientError('TLS handshake closed')).assertTrue()
-      expect(BitzNetQuotaService.isTransientError('登录接口 HTTP 401')).assertFalse()
-      expect(BitzNetQuotaService.isTransientError('账号密码错误')).assertFalse()
-    })
-
-    it('keepsHttpStatusWhenBitzGatewayAlsoReturnsAMessage', 0, () => {
-      const overloaded = BitzNetQuotaService.httpFailureReason('额度接口', 503, '服务繁忙')
-      expect(overloaded).assertEqual('额度接口 HTTP 503：服务繁忙')
-      expect(BitzNetQuotaService.isTransientError(overloaded)).assertTrue()
-      const unauthorized = BitzNetQuotaService.httpFailureReason('登录接口', 401, '请重新登录')
-      expect(BitzNetQuotaService.isTransientError(unauthorized)).assertFalse()
-      expect(BitzNetQuotaService.preferredFailureReason(
-        '账号登录 HTTP 503：服务繁忙', '账号登录 HTTP 401：账号不存在'))
-        .assertEqual('账号登录 HTTP 503：服务繁忙')
     })
 
     it('recognizesClashYamlAndJsonSubscriptions', 0, () => {

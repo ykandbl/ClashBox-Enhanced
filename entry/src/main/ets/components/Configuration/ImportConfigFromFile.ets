@@ -134,20 +134,26 @@ export struct ImportConfigFromFile {
 
     // START
     Column({space: 10}) {
-      // 配置名input
-      Text($r('app.string.config_name')).fontColor($r('sys.color.font_secondary')).fontSize(FONT_SIZE_16)
-      TextInput(
-        { text: $$this.configData.configName,
-          placeholder: $r('app.string.enter_configuration_name')
-        }).width('100%')
-        .height(TEXT_INPUT_HEIGHT)
-        .borderRadius(BORDER_RADIUS_20)
-        .id('text_input_config_name')
-        .caretColor(this.icon_emphasize)
-        .maxLength(TEXT_AREA_MAX_LENGTH)
-        .enterKeyType(EnterKeyType.Next)
-        // .defaultFocus(true)
-        .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
+        Text($r('app.string.config_name'))
+          .fontColor($r('sys.color.font_secondary'))
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .padding({ left: 4 })
+        TextInput(
+          {
+            text: $$this.configData.configName,
+            placeholder: $r('app.string.enter_configuration_name')
+          })
+          .width('100%')
+          .height(TEXT_INPUT_HEIGHT)
+          .padding({ left: 14, right: 14 })
+          .borderRadius(16)
+          .backgroundColor($r('app.color.container_background'))
+          .id('text_input_config_name')
+          .caretColor(this.icon_emphasize)
+          .maxLength(TEXT_AREA_MAX_LENGTH)
+          .enterKeyType(EnterKeyType.Next)
+          .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
 
       // 导入文件
       Row() {

@@ -25,6 +25,21 @@ export struct FloatControlButton {
   /** @description 宽度断点 */
   @StorageProp('currentWidthBreakpoint') widthBp: number = 1
 
+  private async handleToggleProxy(): Promise<void> {
+    // 以服务层状态为准，避免页面恢复时遗留的 UI 状态把首次点击误判为停止。
+    const shouldStart = !ClashViewModel.vpnStarted
+    hilog.info(0xA002, 'FloatControlButton',
+      `点击代理按钮，服务状态：${ClashViewModel.vpnStarted}，目标启动：${shouldStart}`)
+    if (shouldStart) {
+      this.proxyEnabled = await ClashViewModel.StartVpn()
+    } else {
+      await ClashViewModel.StopVpn()
+      this.proxyEnabled = false
+    }
+    // StartVpn/StopVpn 已在服务层发送状态事件，这里只同步按钮显示。
+    this.proxyEnabled = ClashViewModel.vpnStarted
+  }
+
   build() {
     Row() {
       SymbolGlyph(this.proxyEnabled ? $r('sys.symbol.pause') : $r('sys.symbol.play_fill'))
@@ -33,30 +48,22 @@ export struct FloatControlButton {
     }
     .functionButtonStyle(this.proxyEnabled && this.widthBp <= 2, this.icon_emphasize)
     .animation({ duration: this.uiConfig.animationSpeed, curve: Curve.Linear })
-    // 背景模糊
-    .backdropBlur(this.uiConfig.isBlurr && !this.proxyEnabled ? 30 : 0)
-    .backgroundColor(
-      this.proxyEnabled
-        ? this.icon_emphasize
-        : this.uiConfig.isBlurr
-          ? $r('app.color.float_tab_background_blur')
-          : $r('app.color.background')
-    )
-    .onClick(async () => {
-      // 以服务层状态为准，避免页面恢复时遗留的 UI 状态把首次点击误判为停止。
-      const shouldStart = !ClashViewModel.vpnStarted
-      hilog.info(0xA002, 'FloatControlButton',
-        `点击代理按钮，服务状态：${ClashViewModel.vpnStarted}，目标启动：${shouldStart}`)
-      if (shouldStart) {
-        this.proxyEnabled = await ClashViewModel.StartVpn()
-      } else {
-        await ClashViewModel.StopVpn()
-        this.proxyEnabled = false
-      }
-      // StartVpn/StopVpn 已在服务层发送状态事件，这里只同步按钮显示。
-      this.proxyEnabled = ClashViewModel.vpnStarted
+    .backgroundBlurStyle((!this.proxyEnabled && this.uiConfig.isBlurr) ? BlurStyle.COMPONENT_THICK : BlurStyle.NONE)
+    .backgroundColor(this.proxyEnabled ? this.icon_emphasize :
+      (this.uiConfig.isBlurr ? Color.Transparent : $r('app.color.background')))
+    .border({
+      width: this.proxyEnabled ? 0 : 0.6,
+      color: $r('sys.color.comp_divider')
     })
-    // 滑入/滑出 动画
+    .shadow({
+      radius: 16,
+      offsetY: 4,
+      color: this.proxyEnabled ? this.icon_emphasize : $r('app.color.shadow_button'),
+      type: ShadowType.COLOR
+    })
+    .onClick(async () => {
+      await this.handleToggleProxy()
+    })
     .transition(customAnimationUtil.getFloatButtonTransition(this.uiConfig, this.uiConfig.buttonPositionIndex))
   }
 }
@@ -74,10 +81,4 @@ function functionButtonStyle(during: boolean, c: ResourceColor = $r('app.color.s
   .justifyContent(FlexAlign.Center)
   .aspectRatio(1)
   .alignItems(VerticalAlign.Center)
-  .shadow({
-    radius: 15,
-    offsetY: 4,
-    color: during ? c : $r('app.color.shadow_button'),
-    type: ShadowType.COLOR
-  })
 }

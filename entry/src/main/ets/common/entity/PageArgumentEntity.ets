@@ -94,13 +94,6 @@ export interface ConfigData {
   copySourceConfigId?: string
   updateTime: number
   subscriptionInfo?: SubscriptionInfo
-  /** 账号服务商：none / bitznet / yhc。账号密码只在编辑态临时存在。 */
-  accountProvider?: string
-  accountUsername?: string
-  accountPassword?: string
-  accountState?: string
-  accountError?: string
-  accountUpdatedAt?: number
   subscriptionState?: string
   subscriptionError?: string
   subscriptionFormat?: string
@@ -112,13 +105,6 @@ export interface ConfigData {
   coreLoadState?: string
   coreLoadedContentId?: string
   coreLoadedAt?: number
-  /** 旧版字段保留用于升级读取。 */
-  bitzQuotaEnabled?: boolean
-  bitzUsername?: string
-  bitzPassword?: string
-  bitzQuotaState?: string
-  bitzQuotaError?: string
-  bitzQuotaUpdatedAt?: number
 }
 
 

@@ -4,7 +4,18 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PUBLIC_PROFILE="$PROJECT_ROOT/build-profile.public.json5"
 LOCAL_PROFILE="$PROJECT_ROOT/build-profile.json5"
-DEVECO_ROOT="${DEVECO_ROOT:-/Applications/DevEco-Studio-26-Beta.app/Contents}"
+if [[ -z "${DEVECO_ROOT:-}" ]]; then
+  for candidate in \
+    /Applications/DevEco-Studio.app/Contents \
+    /Applications/DevEco-Studio-26-Beta.app/Contents \
+    /Volumes/*/Applications/DevEco-Studio*.app/Contents; do
+    if [[ -d "$candidate/tools/hvigor" ]]; then
+      DEVECO_ROOT="$candidate"
+      break
+    fi
+  done
+fi
+DEVECO_ROOT="${DEVECO_ROOT:-/Applications/DevEco-Studio.app/Contents}"
 NODE_ROOT="${NODE_HOME:-$DEVECO_ROOT/tools/node}"
 HVIGOR="${HVIGOR:-$DEVECO_ROOT/tools/hvigor/bin/hvigorw}"
 OHPM="${OHPM:-$DEVECO_ROOT/tools/ohpm/bin/ohpm}"

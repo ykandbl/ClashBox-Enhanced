@@ -23,8 +23,6 @@ import { getResourceString } from "../../common/utils/ResourceStringUtil"
 import { UIConfig } from "../../entryability/AppState"
 import { Xb_ToastUtil } from "xb_components"
 import ConfigAutoUpdateService from "../../common/utils/ConfigAutoUpdateService"
-import { BitzNetCredentialStore } from "../../common/utils/BitzNetQuotaService"
-import { YhcCredentialStore } from "../../common/utils/YhcAccountService"
 
 
 // 关联：route_map.json
@@ -84,10 +82,8 @@ export struct ImportConfigFromURL {
           subTitleFontSize: BIND_SHEET_SUB_FONTSIZE,
           titleBackgroundColor: $r('app.color.background'),
           padding: {
-            // 为什么设置`15`，看Builder的参数中`padding`的介绍：ConfigAddBindSheetTitleBuilderParam
-            left: 15,
-            // 避让`bindSheet`右上角的叉号本身`40vp`、右`15vp`
-            right: BIND_SHEET_TITLE_LEFT_SYMBOL_WEIGHT + 15
+            left: 16,
+            right: BIND_SHEET_TITLE_LEFT_SYMBOL_WEIGHT + 24
           },
           menus: this.menus,
         })
@@ -95,10 +91,7 @@ export struct ImportConfigFromURL {
 
         // 配置信息只占标题栏之外的剩余高度，避免底部内容被裁到屏幕外。
         ConfigInfo({
-          configData: $configData,
-          onAccountDataChange: (): void => {
-            this.configDataChanged()
-          }
+          configData: $configData
         })
           .layoutWeight(1)
         // 配置信息 END
@@ -109,8 +102,7 @@ export struct ImportConfigFromURL {
     }
     .height('100%')
     .hideTitleBar(true)
-    // .title({builder: , height: BIND_SHEET_TITLE_CONTAINER_HEIGHT + BIND_SHEET_DRAG_BAR_HEIGHT})
-    .backgroundColor($r('app.color.container_background'))
+    .backgroundColor($r('app.color.background'))
     .onBackPressed(() => {
       if (this.allInputHaveValue) {
         // 弹框是否保存已经编辑好的配置
@@ -213,24 +205,9 @@ export struct ImportConfigFromURL {
 
   async aboutToAppear(): Promise<void> {
     hilog.info(0xCA10, componentName, `#aboutToAppear executed`)
-    // XXX 没有写`this.icon_emphasize`的`Watch`事件，是因为如果在设置页面里设置了其他主题色时，这个页面一定不是打开的状态
     this.saveMenus.symbolBackgroundColor = this.icon_emphasize
     this.isEnableIndexForegroundBlur = true
-    if (!this.configData.accountProvider && this.configData.bitzQuotaEnabled) {
-      this.configData.accountProvider = 'bitznet'
-    }
-    if (!this.configData.isNewConfig && this.configData.configId &&
-      (this.configData.accountProvider ?? 'none') !== 'none') {
-      const credential = this.configData.accountProvider === 'yhc' ?
-        await YhcCredentialStore.load(this.configData.configId) :
-        await BitzNetCredentialStore.load(this.configData.configId)
-      if (credential) {
-        this.configData.accountUsername = credential.username
-        this.configData.accountPassword = credential.password
-      }
-      this.configDataChanged()
-    }
-    if (this.appLinkConfigUrl != '') {
+    if (this.appLinkConfigUrl != '' || !!this.configData.configUrl) {
       hilog.info(0xCA10, componentName, `#aboutToAppear import 检查文本`)
       this.configDataChanged()
     }
@@ -257,10 +234,9 @@ export struct ImportConfigFromURL {
     hilog.info(0xFF00, "EditConfig #saveConfig configSaveTestTag", `URL新文件保存：${isNewConfig}`)
     hilog.info(0xC002, componentName,
       `EditConfig #saveConfig Name: ${this.currentTouchConfigData.configName} source=url-redacted`)
-    const hasAccount = (this.configData.accountProvider ?? 'none') !== 'none'
-    this.customDownloadingDialogTitle = hasAccount ? '正在验证账号并保存配置' :
-      (isNewConfig ? $r('app.string.downloading_configuration_file') :
-        $r('app.string.updating_configuration_file'))
+    this.customDownloadingDialogTitle = isNewConfig ?
+      $r('app.string.downloading_configuration_file') :
+      $r('app.string.updating_configuration_file')
     this.configCustomDownloadingDialogController.open()
     try {
       if (!isNewConfig) {
@@ -328,10 +304,7 @@ export struct ImportConfigFromURL {
       this.allInputHaveValue = false
       return
     }
-    this.allInputHaveValue = this.configData.configUrl.length > 0 &&
-      ((this.configData.accountProvider ?? 'none') === 'none' ||
-        (!!this.configData.accountUsername?.trim() && !!this.configData.accountPassword))
-    // hilog.info(0xCA12, this.componentName, `#checkAllInputHaveValue is [${this.allInputHaveValue}]}`)
+    this.allInputHaveValue = this.configData.configUrl.trim().length > 0
   }
 
 }

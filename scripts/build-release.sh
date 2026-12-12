@@ -8,7 +8,18 @@ set -euo pipefail
 # removed fs.rmdirSync's recursive option still used by this Hvigor release.
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DEVECO_ROOT="${DEVECO_ROOT:-/Applications/DevEco-Studio-26-Beta.app/Contents}"
+if [[ -z "${DEVECO_ROOT:-}" ]]; then
+  for candidate in \
+    /Applications/DevEco-Studio.app/Contents \
+    /Applications/DevEco-Studio-26-Beta.app/Contents \
+    /Volumes/*/Applications/DevEco-Studio*.app/Contents; do
+    if [[ -d "$candidate/tools/hvigor" ]]; then
+      DEVECO_ROOT="$candidate"
+      break
+    fi
+  done
+fi
+DEVECO_ROOT="${DEVECO_ROOT:-/Applications/DevEco-Studio.app/Contents}"
 SDK_ROOT="${DEVECO_SDK_HOME:-$DEVECO_ROOT/sdk}"
 OHOS_ROOT="${OHOS_BASE_SDK_HOME:-${HOME}/Library/OpenHarmony/Sdk}"
 NODE_ROOT="${NODE_HOME:-$DEVECO_ROOT/tools/node}"

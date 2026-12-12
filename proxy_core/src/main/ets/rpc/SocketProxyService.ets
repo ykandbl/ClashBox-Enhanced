@@ -109,7 +109,7 @@ export class SocketProxyService implements IClashManager {
   async convertV2RaySubscription(content: string): Promise<string> {
     const converted = await convertV2RaySubscription(content)
     if (!converted) {
-      throw new Error('BitzNet 返回的 URI 订阅格式转换失败')
+      throw new Error('URI 订阅格式转换失败')
     }
     return converted
   }
@@ -192,6 +192,11 @@ export class SocketProxyService implements IClashManager {
   /** Refreshes the physical-interface snapshot used by HarmonyOS route lookup. */
   async setNetInterfaces(infos: Array<Object>): Promise<string> {
     let result = await this.sendMessageRequest(ClashRpcType.setNetInterfaces, [JSON.stringify(infos)])
+    return result as string
+  }
+  /** Updates system DNS override and resets pooled DNS/DoH connections on handover. */
+  async updateDns(dnsList: string[]): Promise<string> {
+    let result = await this.sendMessageRequest(ClashRpcType.updateDns, [dnsList.join(',')])
     return result as string
   }
   async updateProvider(provider: Provider): Promise<string> {

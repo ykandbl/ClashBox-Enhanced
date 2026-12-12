@@ -133,22 +133,24 @@ export struct ProxyNode {
         Column({space: 3}) {
           Text(`${this.item.name}`).ItemTextStyle()
             .maxLines(1)
-          Row({space: 3}) {
+          Row({space: 4}) {
             Text(protocolText(this.item.type, this.item.network, this.item.udp))
               .maxLines(1)
               .ItemTypeStyle()
-              .fontSize(this.isPXSecScreen ? 10 : 12)
-              .constraintSize({maxWidth: this.uiConfig.stringDisplayIndex === 0 ? '55%' : Infinity})
-              .textOverflow({ overflow: TextOverflow.Clip})
-            Text(nodeDelayText(this.delayResult))
-              .fontColor(this.delayColor())
-              .textOverflow({ overflow:this.isPXSecScreen ? TextOverflow.MARQUEE : TextOverflow.Ellipsis})
+              .fontSize(this.isPXSecScreen ? 10 : 11)
               .layoutWeight(1)
-              .fontSize(this.isPXSecScreen ? 10 : 12)
-              .maxLines(1)
-              .textAlign(this.uiConfig.stringDisplayIndex === 0 ? TextAlign.End:TextAlign.Start)
-          }.width(this.uiConfig.stringDisplayIndex === 0 ? '70%' : '100%')
-          .justifyContent(FlexAlign.Start)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            if (this.delayResult.status !== 'idle') {
+              Text(nodeDelayText(this.delayResult))
+                .fontColor(this.delayColor())
+                .fontSize(this.isPXSecScreen ? 10 : 11)
+                .fontWeight(FontWeight.Medium)
+                .maxLines(1)
+                .flexShrink(0)
+            }
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
           if (this.qualityResult) {
             Text(nodeQualityBrief(this.qualityResult))
               .fontSize(this.isPXSecScreen ? 9 : 10)
@@ -251,7 +253,7 @@ export function protocolText(type: string, network?: string, udp?: boolean): str
       const details: string[] = []
       if (type) details.push(type.toUpperCase())
       if (network) details.push(network.toUpperCase())
-      if (udp === true) details.push('UDP')
-      return details.length > 0 ? `协议 · ${details.join(' / ')}` : '协议 · 未知'
+      if (udp === true && details.length < 2) details.push('UDP')
+      return details.length > 0 ? details.join(' · ') : '未知协议'
   }
 }

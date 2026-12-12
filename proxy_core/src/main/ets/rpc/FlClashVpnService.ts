@@ -176,6 +176,10 @@ export class FlClashVpnService extends CommonVpnService {
       vpnConfig.addresses.push(new AddressWithPrefix(new Address(ips[0], 2), prefixLength))
       vpnConfig.isIPv6Accepted = true
     }
+    const dnsAddress = (option.dnsServerAddress ?? "").trim()
+    if (dnsAddress != "") {
+      vpnConfig.dnsAddresses = [dnsAddress]
+    }
     const routeAddresses: string[] = []
     const addRouteAddress = (cidr: string) => {
       if (cidr != "" && !routeAddresses.includes(cidr)) {

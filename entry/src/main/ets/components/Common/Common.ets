@@ -125,18 +125,23 @@ export struct ButtonBuilder {
   @StorageProp('WindowMode') windowMode: boolean = false
   onCheck: () => void = () => {}
 
+  @Builder
+  buttonIconContent() {
+    if (this.isImage) {
+      Image(this.icon)
+        .width(this.iconSize)
+        .height(this.iconSize)
+    } else {
+      SymbolGlyph(this.icon)
+        .fontWeight(this.iconWeight)
+        .fontColor([this.iconColor])
+        .fontSize(this.iconSize)
+    }
+  }
+
   build() {
     Button({ type: ButtonType.Circle, stateEffect: true }) {
-      if (this.isImage) {
-        Image(this.icon)
-          .width(this.iconSize)
-          .height(this.iconSize)
-      } else {
-        SymbolGlyph(this.icon)
-          .fontWeight(this.iconWeight)
-          .fontColor([this.iconColor])
-          .fontSize(this.iconSize)
-      }
+      this.buttonIconContent()
     }
     .width(40)
     .height(40)
@@ -146,7 +151,6 @@ export struct ButtonBuilder {
     .onClick(() => {
       this.onCheck()
     })
-   // .transition(this.enableTransition ? customAnimationUtil.isSlide(100, this.uiConfig) : undefined)
   }
 }
 
@@ -201,10 +205,8 @@ export function BindSheetTitleCustomBuilder(param: BindSheetTitleCustomBuilderPa
     }
     .alignItems(HorizontalAlign.Start)
     .justifyContent(FlexAlign.Center)
-    // 避让菜单menus、返回按钮（所以param.menus.length + 1）
-    .width(`calc(100% - ${(BIND_SHEET_TITLE_LEFT_SYMBOL_WEIGHT + 10) * (param.menus.length + 1)}vp)`)
-    // .height(param.subTitle != null && param.subTitle != '' ? param.mainTitleFontSize * 2 : param.mainTitleFontSize )
-    .padding({ left: param.isSubPage ? param.titlePaddingLeft??0 : 0 })
+    .layoutWeight(1)
+    .padding({ left: param.isSubPage ? param.titlePaddingLeft ?? 8 : 0, right: 8 })
     .animation({ duration: ANIMATION_DURATION_300, curve: Curve.Ease })
     // 主副标题 END
 

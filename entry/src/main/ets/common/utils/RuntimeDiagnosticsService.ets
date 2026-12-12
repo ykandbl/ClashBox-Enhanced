@@ -1,7 +1,5 @@
 export interface DiagnosticProfileSnapshot {
   id: string
-  provider: string
-  accountState: string
   subscriptionState: string
   subscriptionFormat: string
   subscriptionNodeCount: number
@@ -52,8 +50,6 @@ export function buildRedactedDiagnostics(snapshot: DiagnosticSnapshot): string {
   const profiles: DiagnosticProfileSnapshot[] = snapshot.profiles.map(
     (profile: DiagnosticProfileSnapshot): DiagnosticProfileSnapshot => ({
       id: profile.id,
-      provider: profile.provider,
-      accountState: profile.accountState,
       subscriptionState: profile.subscriptionState,
       subscriptionFormat: profile.subscriptionFormat,
       subscriptionNodeCount: profile.subscriptionNodeCount,

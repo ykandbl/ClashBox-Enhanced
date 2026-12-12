@@ -3,8 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const ts = require(process.env.VPN_TYPESCRIPT_PATH ||
-  '/Applications/DevEco-Studio-26-Beta.app/Contents/tools/hvigor/hvigor/node_modules/typescript/lib/typescript.js');
+const ts = require('./resolve-typescript.cjs');
 const root = path.resolve(__dirname, '..');
 
 function load(relative) {
@@ -33,7 +32,7 @@ assert.equal(first.marker, expiry.buildSubscriptionExpiryNotice('p', now + 3 * d
 const packageText = diagnostics.buildRedactedDiagnostics({
   generatedAt: new Date(now).toISOString(), appVersion: 'fixture', coreVersion: 'fixture-core',
   vpnRunning: true, tunHealthy: true, backgroundTaskRunning: true, offlineRecordCount: 2,
-  profiles: [{ id: 'fixture-profile', provider: 'yhc', accountState: 'ok',
+  profiles: [{ id: 'fixture-profile',
     subscriptionState: 'ok', subscriptionFormat: 'Clash YAML', subscriptionNodeCount: 34,
     lastGoodContentId: 'fnv1a-deadbeef-12', subscriptionPendingRepair: false,
     subscriptionRetryAt: 0, coreLoadState: 'loaded', coreLoadedContentId: 'fnv1a-deadbeef-12',

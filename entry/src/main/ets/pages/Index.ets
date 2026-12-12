@@ -1,5 +1,5 @@
 // Index
-import { curves, LengthMetrics, mediaquery } from '@kit.ArkUI'
+import { curves, LengthMetrics, mediaquery, SymbolGlyphModifier } from '@kit.ArkUI'
 import Home from './HomePage'
 import ProxyPage from './ProxyPage'
 import { util } from "@kit.ArkTS";
@@ -94,6 +94,11 @@ import { AccessControlCompatibleMerger } from '../common/utils/AccessControlComp
 import { PCIndex } from './PCIndex';
 import { accessControlRdb, AppInfo, ListType } from '../common/datasources/AccessControlRdb';
 import { FloatBar } from '../components/Common/FloatBar';
+import { FloatControlButton } from '../components/Common/FloatControlButton';
+import {
+  createFloatingTabBarMaterial,
+  isImmersiveMaterialActive
+} from '../common/utils/ImmersiveMaterialUtil';
 import BackgroundDownService from '../common/utils/BackgroundDownService';
 import PlatformConnectivityService, {
   PLATFORM_TARGETS,
@@ -447,8 +452,13 @@ struct Index {
   MainContent() {
     // 主界面
     if (this.uiConfig.tabStyle == 'float' && this.apiVersionEnable) {
-      // 悬浮Tab
-      this.FloatTab()
+      if (isImmersiveMaterialActive(this.uiConfig.isBlurr) && !Xb_TabBarVertical(this.widthBp, this.heightBp)) {
+        // 鸿蒙 7 (API 26+) 系统原生沉浸光感悬浮底栏
+        this.ImmersiveFloatTab()
+      } else {
+        // 低版本系统（HarmonyOS 5/6）或侧边竖栏自动回退旧版悬浮底栏
+        this.FloatTab()
+      }
     } else {
       // 普通Tab
       this.CustomTab()
@@ -555,6 +565,86 @@ struct Index {
         .fontSize(20).fontWeight(FontWeight.Bold)
         .fontColor(this.proxyEnabled ? Color.White : Color.Transparent)
     }
+  }
+
+  @Builder
+  ImmersiveFloatTab() {
+    Stack({ alignContent: this.uiConfig.buttonPositionIndex === 2 ? Alignment.BottomStart : Alignment.BottomEnd }) {
+      Tabs({
+        barPosition: BarPosition.End,
+        controller: indexController,
+        index: this.tabCurrentPage
+      }) {
+        ForEach(this.tabList, (item: TabBuild, index: number) => {
+          TabContent() {
+            Column() {
+              this.TabContentBuilder(index)
+            }
+            .width('100%')
+            .height('100%')
+            .padding({ top: this.topRectHeight })
+          }
+          .tabBar(
+            BottomTabBarStyle.of(
+              {
+                normal: new SymbolGlyphModifier(item.icon)
+                  .fontColor([$r('sys.color.icon_tertiary')])
+                  .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY),
+                selected: new SymbolGlyphModifier(item.icon)
+                  .fontColor([this.icon_emphasize])
+                  .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
+              },
+              item.name
+            )
+              .labelStyle({
+                selectedColor: this.icon_emphasize,
+                unselectedColor: $r('sys.color.icon_tertiary')
+              })
+          )
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .vertical(false)
+      .barOverlap(true)
+      .scrollable(!this.isSecondary)
+      .barFloatingStyle({
+        barSideMargin: 16,
+        barBottomMargin: this.bottomRectHeight > 0 ? Math.max(8, this.bottomRectHeight - 10) : 14,
+        systemMaterial: createFloatingTabBarMaterial()
+      })
+      .onTabBarClick((index: number) => {
+        Xb_AnimationStyle.animToAPI18(() => {
+          this.tabCurrentPage = index
+        }, this.uiConfig.animationSpeed, 'app', 0)
+      })
+      .onChange((index: number) => {
+        Xb_AnimationStyle.animToAPI18(() => {
+          this.tabCurrentPage = index
+          this.isHomePage = (index == 0)
+        }, this.uiConfig.animationSpeed, 'app', 0)
+      })
+      .onAnimationStart((index: number, targetIndex: number) => {
+        Xb_AnimationStyle.animToAPI18(() => {
+          this.tabCurrentPage = targetIndex
+        }, this.uiConfig.animationSpeed, 'app', 0)
+      })
+      .onAppear(() => {
+        indexController.changeIndex(this.tabCurrentPage)
+      })
+
+      if ((this.tabCurrentPage === 0 || (this.tabCurrentPage === 1 && this.uiConfig.needProxyStart)) &&
+        (this.uiConfig.buttonPositionIndex === 0 || this.uiConfig.buttonPositionIndex === 2)) {
+        FloatControlButton({ isLeft: this.uiConfig.buttonPositionIndex === 2 })
+          .margin({
+            bottom: (this.bottomRectHeight > 0 ? this.bottomRectHeight : 20) + 74,
+            left: 16,
+            right: 16
+          })
+      }
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
@@ -827,10 +917,6 @@ struct Index {
         configAutoUpdateTimeGapTextPickerIndex: timeGap.unit,
         lastUpdateDateTime: d.lastUpdateDate,
         subscriptionInfo: d.subscriptionInfo,
-        accountProvider: d.accountProvider,
-        accountState: d.accountState,
-        accountError: d.accountError,
-        accountUpdatedAt: d.accountUpdatedAt,
         subscriptionState: d.subscriptionState,
         subscriptionError: d.subscriptionError,
         subscriptionFormat: d.subscriptionFormat,
@@ -841,11 +927,7 @@ struct Index {
         lastGoodContentId: d.lastGoodContentId,
         coreLoadState: d.coreLoadState,
         coreLoadedContentId: d.coreLoadedContentId,
-        coreLoadedAt: d.coreLoadedAt,
-        bitzQuotaEnabled: d.bitzQuotaEnabled,
-        bitzQuotaState: d.bitzQuotaState,
-        bitzQuotaError: d.bitzQuotaError,
-        bitzQuotaUpdatedAt: d.bitzQuotaUpdatedAt
+        coreLoadedAt: d.coreLoadedAt
       } as ConfigData
     })
     // 初始化配置项排序列表

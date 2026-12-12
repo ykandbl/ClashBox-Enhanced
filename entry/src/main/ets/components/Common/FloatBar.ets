@@ -56,54 +56,14 @@ export struct FloatBar {
         FloatControlButton({ isLeft: true })
       }
 
-      // Tab 图标区
+      // Tab 图标区（低版本 HarmonyOS 5/6 回退及平板侧边栏使用）
       Flex({
         direction: Xb_FloatTabBarDirection(this.widthBp, this.heightBp),
         justifyContent: FlexAlign.SpaceAround,
         alignItems: ItemAlign.Center,
         space: { main: LengthMetrics.vp(10) }
       }) {
-        if (this.isRolling && this.uiConfig.isAnimation && this.widthBp < 2) {
-          // 滚动状态：仅显示当前 Tab 图标
-          Column() {
-            SymbolGlyph(this.tabList[this.tabCurrentPage].icon)
-              .fontSize(27)
-              .fontColor([this.icon_emphasize])
-              .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
-          }
-          .size({ width: 60, height: 60 })
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
-          .onClick(() => {
-            this.isRolling = false
-          })
-        } else {
-          // 正常状态：显示所有 Tab 图标
-          ForEach(this.tabList, (item: TabBuild, index: number) => {
-            Column() {
-              SymbolGlyph(item.icon)
-                .fontSize(Xb_TabIconFontSize(this.widthBp, this.heightBp))
-                .fontColor([this.tabCurrentPage === index ? this.icon_emphasize : $r('sys.color.icon_tertiary')])
-                .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
-                .translate({ y: this.tabCurrentPage == index ? -2 : 0 })
-                .animation(Xb_AnimationStyle.animNormalUtils(0))
-              Text(item.name)
-                .fontColor(this.tabCurrentPage === index ? this.icon_emphasize : $r('sys.color.icon_tertiary'))
-                .fontSize(Xb_TabTitleFontSize(this.widthBp, this.heightBp))
-            }
-            .width(60)
-            .height(60)
-            .justifyContent(FlexAlign.Center)
-            .alignItems(HorizontalAlign.Center)
-            .onClick(() => {
-              Xb_AnimationStyle.animToAPI18(() => {
-                this.tabCurrentPage = index
-              }, this.uiConfig.animationSpeed, 'app')
-              this.swiperController.changeIndex(index, true)
-            })
-            .transition(customAnimationUtil.isSlideScaleBigMove(this.uiConfig))
-          })
-        }
+        this.tabBarContent()
       }
       .transition(customAnimationUtil.isOpacity(this.uiConfig))
       .padding((this.isRolling && this.uiConfig.isAnimation && this.widthBp < 2) ? 0 :
@@ -112,16 +72,15 @@ export struct FloatBar {
       .height(FloatTabBarHeight(this.widthBp, this.heightBp))
       .layoutWeight((!this.isRolling && this.widthBp < 2) ? 1 : undefined)
       .borderRadius(30)
-      // 背景模糊
       .backdropBlur(this.uiConfig.isBlurr ? 30 : 0)
       .backgroundColor(this.uiConfig.isBlurr ? $r('app.color.float_tab_background_blur') : $r('app.color.background'))
-      .animation({ duration: this.uiConfig.animationSpeed, curve: Curve.Linear })
       .shadow({
         radius: 15,
         offsetY: 4,
         color: $r('app.color.shadow_button'),
-        type: ShadowType.COLOR,
+        type: ShadowType.COLOR
       })
+      .animation({ duration: this.uiConfig.animationSpeed, curve: Curve.Linear })
       .onAppear(() => {
         this.swiperController.changeIndex(this.tabCurrentPage, true)
       })
@@ -144,6 +103,54 @@ export struct FloatBar {
       top: this.windowMode ? 0 : this.topRectHeight,
       left: (this.leftAvoidWidth != 0 && !this.windowMode) ? this.leftAvoidWidth + 19 : 0,
     })
+  }
+
+  @Builder
+  tabBarContent() {
+    if (this.isRolling && this.uiConfig.isAnimation && this.widthBp < 2) {
+      // 滚动状态：仅显示当前 Tab 图标
+      Column() {
+        SymbolGlyph(this.tabList[this.tabCurrentPage].icon)
+          .fontSize(27)
+          .fontColor([this.icon_emphasize])
+          .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
+      }
+      .size({ width: 60, height: 60 })
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .onClick(() => {
+        this.isRolling = false
+      })
+    } else {
+      // 正常状态：显示所有 Tab 图标
+      ForEach(this.tabList, (item: TabBuild, index: number) => {
+        Column({ space: 2 }) {
+          SymbolGlyph(item.icon)
+            .fontSize(Xb_TabIconFontSize(this.widthBp, this.heightBp))
+            .fontColor([this.tabCurrentPage === index ? this.icon_emphasize : $r('sys.color.icon_tertiary')])
+            .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
+            .translate({ y: this.tabCurrentPage == index ? -1 : 0 })
+            .animation(Xb_AnimationStyle.animNormalUtils(0))
+          Text(item.name)
+            .fontColor(this.tabCurrentPage === index ? this.icon_emphasize : $r('sys.color.icon_tertiary'))
+            .fontSize(Xb_TabTitleFontSize(this.widthBp, this.heightBp))
+            .fontWeight(this.tabCurrentPage === index ? FontWeight.Medium : FontWeight.Normal)
+        }
+        .width(62)
+        .height(50)
+        .borderRadius(25)
+        .backgroundColor(this.tabCurrentPage === index ? $r('sys.color.comp_background_tertiary') : Color.Transparent)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .onClick(() => {
+          Xb_AnimationStyle.animToAPI18(() => {
+            this.tabCurrentPage = index
+          }, this.uiConfig.animationSpeed, 'app')
+          this.swiperController.changeIndex(index, true)
+        })
+        .transition(customAnimationUtil.isSlideScaleBigMove(this.uiConfig))
+      })
+    }
   }
 
   /** 获取悬浮 Tab 底部避让值 */

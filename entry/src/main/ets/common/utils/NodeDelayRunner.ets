@@ -46,7 +46,7 @@ export function nodeDelayText(result: NodeDelayResult): string {
   if (result.status === 'testing') return '测速中'
   if (result.status === 'ok') return `${result.delay}ms`
   if (result.status !== 'failed') return '未测速'
-  if (result.errorCode === 'timeout' && result.fallbackUsed) return '主备测速源均超时'
+  if (result.errorCode === 'timeout' && result.fallbackUsed) return '超时'
   return nodeDelayErrorText(result.errorCode)
 }
 
@@ -112,6 +112,18 @@ export class NodeDelayRunner {
     this.batch = undefined
     this.pending.clear()
     this.results.clear()
+    const queued = this.queue
+    this.queue = []
+    queued.forEach((job: DelayJob) => job.resolve(emptyNodeDelay(job.name, 'cancelled')))
+    this.onProgress(false, 0, 0)
+  }
+
+  /** 取消当前批量测速队列，但保留已完成的历史延迟结果。 */
+  cancelBatch(): void {
+    this.epoch++
+    this.batchId++
+    this.batch = undefined
+    this.pending.clear()
     const queued = this.queue
     this.queue = []
     queued.forEach((job: DelayJob) => job.resolve(emptyNodeDelay(job.name, 'cancelled')))

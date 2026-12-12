@@ -8,8 +8,6 @@ import { bundleManager } from "@kit.AbilityKit";
 import { EventHub, EventKey } from "../common/EventHub";
 import { CustomThemeName } from "xb_components/src/main/ets/utils/AppThemeManager";
 import { TabStyle, Xb_PreferenceUtil } from "xb_components";
-import { BitzNetCredentialStore } from "../common/utils/BitzNetQuotaService";
-import { YhcCredentialStore } from "../common/utils/YhcAccountService";
 
 export enum ProxyGroupType {
   Tabs,
@@ -262,8 +260,6 @@ export class AppState {
   static async ClearProfilesAndCredentials(context: Context) {
     await ClashViewModel.StopVpn()
     await ClashViewModel.profileRepo.ClearAll(context)
-    await BitzNetCredentialStore.clearAll()
-    await YhcCredentialStore.clearAll()
     AppStorage.set("appConfig", new AppConfig())
     AppStorage.set("favoriteProfiles", new Map<string, string>([]))
     AppStorage.set("favoriteProxys", new Map<string, string>([]))

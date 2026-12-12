@@ -272,6 +272,7 @@ const (
 	NodeQualityCheck
 	NodeQualityProgress
 	NodeQualityCancel
+	UpdateSystemDns
 )
 
 func handleRemoteRequest(request RpcRequest, fn func(RpcResult)) {
@@ -497,6 +498,11 @@ func handleRemoteRequest(request RpcRequest, fn func(RpcResult)) {
 		} else {
 			ret.Result = ""
 		}
+		fn(ret)
+	case UpdateSystemDns:
+		dnsList, _ := request.Params[0].(string)
+		ApplySystemDns(dnsList)
+		ret.Result = ""
 		fn(ret)
 	default:
 		ret.Error = "未知请求"

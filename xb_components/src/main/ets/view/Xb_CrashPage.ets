@@ -5,7 +5,7 @@ import { JSON, util } from '@kit.ArkTS';
 import { systemShare } from '@kit.ShareKit'
 import { uniformTypeDescriptor } from '@kit.ArkData'
 import { promptAction } from '@kit.ArkUI'
-import { Xb_HandleMail } from '../utils/JumpTo';
+import { Xb_GoToWeb } from '../utils/JumpTo';
 import { crashUtils } from '../utils/CrashUtils';
 import utils from '@arkts.utils';
 
@@ -97,7 +97,7 @@ export struct SwiperPage {
           Row({space: 10}) {
             // 邮件反馈
             this.ShareButton($r('app.string.email_feedback'), true, () => {
-              Xb_HandleMail('xfz347@gmail.com', '反馈', this.shareLogContent)
+              Xb_GoToWeb('https://github.com/ykandbl/ClashBox-Enhanced/issues')
             })
             // 导出分享
             this.ShareButton($r('app.string.export_share'), false, () => {

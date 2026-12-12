@@ -3,9 +3,8 @@
     "products": [
       {
         "name": "default",
-        "compileSdkVersion": "26.0.0",
         "compatibleSdkVersion": "5.0.5(17)",
-        "targetSdkVersion": "6.0.0(20)",
+        "targetSdkVersion": "26.0.0",
         "runtimeOS": "HarmonyOS",
         "buildOption": {
           "strictMode": {
@@ -19,9 +18,8 @@
       },
       {
         "name": "release",
-        "compileSdkVersion": "26.0.0",
         "compatibleSdkVersion": "5.0.5(17)",
-        "targetSdkVersion": "6.0.0(20)",
+        "targetSdkVersion": "26.0.0",
         "runtimeOS": "HarmonyOS",
         "buildOption": {
           "strictMode": {

@@ -43,6 +43,7 @@ import { ShareData, Xb_GetResourceString,
   Xb_PreferenceUtil,
   Xb_Share, Xb_TabBarVertical, Xb_ToastUtil } from 'xb_components'
 import { QRCodeDialog } from '../components/Configuration/QRCodeComponent'
+import { isImmersiveMaterialActive } from '../common/utils/ImmersiveMaterialUtil'
 import { JSON } from '@kit.ArkTS'
 
 
@@ -194,72 +195,95 @@ struct ConfigurationPage {
               List({ space: LIST_SPACE }) {
                 ForEach(this.configList, (item: ConfigData, index: number) => {
                   ListItem() {
-                    Stack() {
-                      // 名称
-                      Column({ space: 6 }) {
-                        Text(item.configName).fontColor(($r('sys.color.font_primary'))).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                        // Text(`当前id：${item.configId}`)
-                        // Text(`当前选中：${this.appConfig.currentProfileId}`)
-                        Row() {
-                          Text($r('app.string.update_by'))
-                            .fontColor($r('sys.color.font_secondary')).fontSize(14)
-                          Text(convertTime(item.lastUpdateDateTime))
-                            .fontColor($r('sys.color.font_secondary')).fontSize(14).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                          // Text(`type: ${item.sourceType}`)
+                    Column({ space: 10 }) {
+                      // 顶部标题行：名称 + 当前状态胶囊 + 加载/单选指示
+                      Row({ space: 10 }) {
+                        Column({ space: 4 }) {
+                          Row({ space: 8 }) {
+                            Text(item.configName)
+                              .fontSize(17)
+                              .fontWeight(FontWeight.Bold)
+                              .fontColor($r('sys.color.font_primary'))
+                              .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                              .constraintSize({ maxWidth: '75%' })
+                            if (item.configId === this.appConfig.currentProfileId) {
+                              Text('使用中')
+                                .fontSize(11)
+                                .fontWeight(FontWeight.Medium)
+                                .fontColor(this.icon_emphasize)
+                                .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                                .borderRadius(8)
+                                .backgroundColor($r('sys.color.comp_background_tertiary'))
+                            }
+                          }
+                          .width('100%')
+                          .alignItems(VerticalAlign.Center)
+
+                          Row({ space: 4 }) {
+                            Text(item.sourceType === ProfileType.Url ? '订阅链接' :
+                              item.sourceType === ProfileType.File ? '本地文件' : '外部配置')
+                              .fontSize(12)
+                              .fontColor($r('sys.color.font_secondary'))
+                            Text('·')
+                              .fontSize(12)
+                              .fontColor($r('sys.color.font_tertiary'))
+                            Text($r('app.string.update_by'))
+                              .fontSize(12)
+                              .fontColor($r('sys.color.font_secondary'))
+                            Text(convertTime(item.lastUpdateDateTime))
+                              .fontSize(12)
+                              .fontColor($r('sys.color.font_secondary'))
+                              .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                              .layoutWeight(1)
+                          }
+                          .width('100%')
+                          .alignItems(VerticalAlign.Center)
                         }
-                        Text(item.configId === this.appConfig.currentProfileId ? '当前使用' : '可切换')
-                          .fontSize(13)
-                          .fontColor(item.configId === this.appConfig.currentProfileId ? this.icon_emphasize : $r('sys.color.font_secondary'))
+                        .layoutWeight(1)
+                        .alignItems(HorizontalAlign.Start)
 
-                        Text(item.sourceType === ProfileType.Url ? '订阅链接' :
-                          item.sourceType === ProfileType.File ? '本地文件' : '外部配置')
-                          .fontSize(12)
-                          .fontColor($r('sys.color.font_tertiary'))
-
-                        if (item.sourceType === ProfileType.Url) {
-                          this.SubscriptionStatusBadges(item)
+                        Row({ space: 8 }) {
+                          if (item.configId === this.appConfig.currentProfileId && this.isLoading) {
+                            LoadingProgress()
+                              .color(this.icon_emphasize)
+                              .width(22)
+                              .height(22)
+                              .transition(customAnimationUtil.isOpacity(this.uiConfig))
+                          }
+                          Radio({ value: 'radio' + index, group: 'configGroup' })
+                            .checked(item.configId === this.appConfig.currentProfileId)
+                            .radioStyle({
+                              checkedBackgroundColor: this.icon_emphasize,
+                            })
+                            .hitTestBehavior(HitTestMode.None)
                         }
-
-                        // 进度条组件: 使用流量 / 总流量
-                        if (item.subscriptionInfo) {
-                          CellularData({ info: item.subscriptionInfo })
-                        } else {
-                          Text(item.sourceType === ProfileType.Url ?
-                            '尚未获取套餐额度，更新后将读取服务端信息' : '本地配置不包含订阅套餐额度')
-                            .fontSize(12)
-                            .fontColor($r('sys.color.font_secondary'))
-                        }
-
-                        if ((item.accountProvider ?? 'none') !== 'none') {
-                          this.AccountStatusBadges(item)
-                        }
-
+                        .alignItems(VerticalAlign.Center)
                       }
                       .width('100%')
-                      .padding({top: 10, bottom: 10})
-                      .alignItems(HorizontalAlign.Start)
-                      // 进度条 & 单选框
-                      Row() {
-                        if (item.configId === this.appConfig.currentProfileId && this.isLoading){
-                          LoadingProgress()
-                            .color(this.icon_emphasize)
-                            .width(25).height(25)
-                            .transition(customAnimationUtil.isOpacity(this.uiConfig))
-                        }
-                        Radio({ value: 'radio' + index, group: 'configGroup'})
-                          .checked(item.configId === this.appConfig.currentProfileId)
-                          .radioStyle({
-                            checkedBackgroundColor: this.icon_emphasize,
-                          })
-                          .hitTestBehavior(HitTestMode.None)
-                      }.width('100%').justifyContent(FlexAlign.End)
+                      .alignItems(VerticalAlign.Center)
+
+                      if (item.sourceType === ProfileType.Url) {
+                        this.SubscriptionStatusBadges(item)
+                      }
+
+                      // 仅当服务端实际下发了有效总量才展示流量条，不再把查额度做成默认占位提示
+                      if (item.subscriptionInfo && Number(item.subscriptionInfo.total ?? 0) > 0) {
+                        CellularData({ info: item.subscriptionInfo })
+                      }
                     }
                     .width('100%')
-                    .padding(LIST_ITEM_PADDING)
-
+                    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+                    .alignItems(HorizontalAlign.Start)
                   }
                   .width('100%')
                   .backgroundColor($r('app.color.container_background'))
+                  .border({
+                    width: item.configId === this.appConfig.currentProfileId ? 1.2 : 0.5,
+                    color: item.configId === this.appConfig.currentProfileId ?
+                      this.icon_emphasize : $r('sys.color.comp_divider')
+                  })
                   .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
                   .borderRadius(BORDER_RADIUS_20)
                   .hoverEffect(HoverEffect.Scale)
@@ -529,28 +553,32 @@ struct ConfigurationPage {
   FloatAddButton() {
     Row() {
       SymbolGlyph($r('sys.symbol.plus'))
-        .fontSize(27).fontColor([icon_tertiary])
+        .fontSize(26).fontColor([icon_tertiary])
     }
-    .backdropBlur(this.uiConfig.isBlurr ? 30 : 0)
-    .backgroundColor(this.uiConfig.isBlurr ? $r('app.color.float_tab_background_blur') : $r('app.color.background'))
-    .borderRadius(30)
-    .margin({ bottom: 20})
-    .size({width: 50, height: 50})
+    .backgroundBlurStyle(this.uiConfig.isBlurr ? BlurStyle.COMPONENT_THICK : BlurStyle.NONE)
+    .backgroundColor(this.uiConfig.isBlurr ? Color.Transparent : $r('app.color.background'))
+    .border({ width: 0.6, color: $r('sys.color.comp_divider') })
+    .borderRadius(26)
+    .size({ width: 52, height: 52 })
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
     .shadow({
-      radius: 15,
+      radius: 16,
       offsetY: 4,
       color: $r('app.color.shadow_button'),
       type: ShadowType.COLOR
     })
     .margin({
-      bottom: Xb_TabBarVertical(this.widthBp, this.heightBp) || this.uiConfig.tabStyle == 'custom' ? 15 : this.bottomRectHeight == 0 ? 85 : this.bottomRectHeight + 63.5,
-      right: 15,
-      left: 15,
+      bottom: Xb_TabBarVertical(this.widthBp, this.heightBp) || this.uiConfig.tabStyle == 'custom' ?
+        15 :
+        (isImmersiveMaterialActive(this.uiConfig.isBlurr) ?
+          (this.bottomRectHeight > 0 ? this.bottomRectHeight + 78 : 98) :
+          (this.bottomRectHeight == 0 ? 85 : this.bottomRectHeight + 63.5)),
+      right: 16,
+      left: 16,
     })
+    .id('AddConfigFloatButton')
     .onClick(() => {
-      // 新配置
       EventHub.sendEvent(EventKey.AddConfig)
     })
     .transition(customAnimationUtil.getFloatButtonTransition(this.uiConfig, this.uiConfig.buttonPositionIndex))
@@ -696,7 +724,7 @@ struct ConfigurationPage {
 
   @Builder
   SubscriptionStatusBadges(item: ConfigData) {
-    Column({ space: 5 }) {
+    Column({ space: 6 }) {
       Flex({
         direction: FlexDirection.Row,
         wrap: FlexWrap.Wrap,
@@ -704,29 +732,31 @@ struct ConfigurationPage {
         space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) }
       }) {
         if (item.subscriptionState === 'error') {
-          this.StatusBadge('订阅 · 异常', '#D92D20', '#14E84033', '#45E84033')
+          this.StatusBadge('订阅异常', '#D92D20', '#14E84033', '#40E84033')
         } else if (item.subscriptionState === 'downloading') {
-          this.StatusBadge('订阅 · 下载中', '#0969DA', '#140A69DA', '#400A69DA')
+          this.StatusBadge('更新中', '#0969DA', '#140A69DA', '#400A69DA')
         } else if (item.subscriptionState === 'ok') {
-          this.StatusBadge('订阅 · 正常', '#07875C', '#1400A870', '#4500A870')
-          if ((item.subscriptionFormat ?? '').length > 0) {
-            this.StatusBadge(`格式 · ${item.subscriptionFormat}`, '#0969DA', '#140A69DA', '#400A69DA')
-          }
           if ((item.subscriptionNodeCount ?? 0) > 0) {
-            this.StatusBadge(`节点 · ${item.subscriptionNodeCount}`, '#7A4AA5', '#147A4AA5', '#407A4AA5')
+            this.StatusBadge(`${item.subscriptionNodeCount} 节点`, $r('sys.color.font_primary'),
+              $r('sys.color.comp_background_tertiary'), Color.Transparent)
+          }
+          if ((item.subscriptionFormat ?? '').length > 0) {
+            this.StatusBadge(`${item.subscriptionFormat}`, $r('sys.color.font_secondary'),
+              $r('sys.color.comp_background_tertiary'), Color.Transparent)
           }
         } else {
-          this.StatusBadge('订阅 · 待检测', '#667085', '#12000000', '#30000000')
+          this.StatusBadge('待检测', $r('sys.color.font_secondary'),
+            $r('sys.color.comp_background_tertiary'), Color.Transparent)
         }
         if (item.subscriptionPendingRepair === true) {
-          this.StatusBadge('动作 · 等待重试', '#B54708', '#14F79009', '#45F79009')
+          this.StatusBadge('等待重试', '#B54708', '#14F79009', '#40F79009')
         }
         if (item.coreLoadState === 'loading') {
-          this.StatusBadge('核心 · 重载中', '#0969DA', '#140A69DA', '#400A69DA')
+          this.StatusBadge('核心重载中', '#0969DA', '#140A69DA', '#400A69DA')
         } else if (item.coreLoadState === 'loaded' && item.coreLoadedContentId === item.lastGoodContentId) {
-          this.StatusBadge('核心 · 已加载', '#07875C', '#1400A870', '#4500A870')
+          this.StatusBadge('核心已加载', '#07875C', '#1400A870', '#3500A870')
         } else if (item.coreLoadState === 'error') {
-          this.StatusBadge('核心 · 待重载', '#D92D20', '#14E84033', '#45E84033')
+          this.StatusBadge('核心待重载', '#D92D20', '#14E84033', '#40E84033')
         }
       }
       .width('100%')
@@ -741,100 +771,6 @@ struct ConfigurationPage {
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-  }
-
-  @Builder
-  AccountStatusBadges(item: ConfigData) {
-    Column({ space: 6 }) {
-      Flex({
-        direction: FlexDirection.Row,
-        wrap: FlexWrap.Wrap,
-        alignContent: FlexAlign.Start,
-        space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) }
-      }) {
-        if (item.accountState === 'error') {
-          this.StatusBadge(`${item.accountProvider === 'yhc' ? '萤火虫' : 'BitzNet'} · 登录异常`,
-            '#D92D20', '#14E84033', '#45E84033')
-        } else if (item.accountState === 'unavailable') {
-          this.StatusBadge(`${item.accountProvider === 'yhc' ? '萤火虫' : 'BitzNet'} · 服务暂不可用`,
-            '#B54708', '#14F79009', '#45F79009')
-        } else if (item.accountState === 'restored') {
-          this.StatusBadge(`${item.accountProvider === 'yhc' ? '萤火虫' : 'BitzNet'} · 已恢复`,
-            '#07875C', '#1400A870', '#4500A870')
-        } else if (item.accountState === 'ok') {
-          this.StatusBadge(`${item.accountProvider === 'yhc' ? '萤火虫' : 'BitzNet'} · 已登录`,
-            '#0969DA', '#140A69DA', '#400A69DA')
-        } else {
-          this.StatusBadge(`${item.accountProvider === 'yhc' ? '萤火虫' : 'BitzNet'} · 登录检查中`,
-            '#667085', '#12000000', '#30000000')
-        }
-
-        if (item.accountState === 'error') {
-          this.StatusBadge('额度 · 异常', '#D92D20', '#14E84033', '#45E84033')
-        } else if (item.accountState === 'unavailable') {
-          this.StatusBadge('额度 · 暂不可用', '#B54708', '#14F79009', '#45F79009')
-        } else if (item.accountState === 'restored') {
-          this.StatusBadge('额度 · 已恢复', '#07875C', '#1400A870', '#4500A870')
-        } else if (item.accountState !== 'ok') {
-          this.StatusBadge('额度 · 获取中', '#667085', '#12000000', '#30000000')
-        } else if (item.accountProvider === 'bitznet' && this.isQuotaExhausted(item)) {
-          this.StatusBadge('额度 · 耗尽', '#D92D20', '#14E84033', '#45E84033')
-        } else {
-          this.StatusBadge(item.accountProvider === 'yhc' ? '额度 · 无限' : '额度 · 正常',
-            '#07875C', '#1400A870', '#4500A870')
-        }
-      }
-      .width('100%')
-
-      // 有效期固定独占一行，避免两位数时跟在额度后、三位数时才换行造成跳动。
-      Row() {
-        if (this.isSubscriptionExpired(item)) {
-          this.StatusBadge(`已过期 · ${this.formatSubscriptionDate(item)}`,
-            '#D92D20', '#14E84033', '#45E84033')
-        } else if (this.getSubscriptionExpireMs(item) > 0) {
-          this.StatusBadge(`有效期 · ${this.getRemainingDays(item)}天 · ${this.formatSubscriptionDate(item)}`,
-            '#6941C6', '#146941C6', '#456941C6')
-        } else {
-          this.StatusBadge('有效期 · 待获取', '#667085', '#12000000', '#30000000')
-        }
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.Start)
-    }
-    .width('100%')
-    .padding({ top: 2 })
-  }
-
-  private isQuotaExhausted(item: ConfigData): boolean {
-    const info = item.subscriptionInfo
-    if (!info || Number(info.total ?? 0) <= 0) return false
-    const used = Number(info.upload ?? 0) + Number(info.download ?? 0)
-    return used >= Number(info.total)
-  }
-
-  private getSubscriptionExpireMs(item: ConfigData): number {
-    const raw = Number(item.subscriptionInfo?.expire ?? 0)
-    if (raw <= 0) return 0
-    return raw > 100000000000 ? raw : raw * 1000
-  }
-
-  private isSubscriptionExpired(item: ConfigData): boolean {
-    const expireMs = this.getSubscriptionExpireMs(item)
-    return item.subscriptionInfo?.state === 'account-expired' ||
-      (expireMs > 0 && expireMs <= Date.now())
-  }
-
-  private getRemainingDays(item: ConfigData): number {
-    const expireMs = this.getSubscriptionExpireMs(item)
-    if (expireMs <= 0) return 0
-    return Math.max(0, Math.ceil((expireMs - Date.now()) / (24 * 60 * 60 * 1000)))
-  }
-
-  private formatSubscriptionDate(item: ConfigData): string {
-    const expireMs = this.getSubscriptionExpireMs(item)
-    if (expireMs <= 0) return '日期未知'
-    const date = new Date(expireMs)
-    return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
   }
 
   @Builder
