@@ -65,6 +65,10 @@ import { WindowTopBar } from '../components/Common/TopBar'
 import { ImportConfigFromURL } from '../components/Configuration/ImportConfigFromURL'
 import { Xb_ChangeThemeColor } from 'xb_components/src/main/ets/utils/ChangeThemeColorUtil'
 import {
+  migrateLegacyHomeCardOrder,
+  shouldRunIpPureRefresh
+} from '../common/utils/HomeLayoutUtil'
+import {
   StatusBarConfig,
   StatusBarIconResource,
   Xb_ColorModeManager,
@@ -1203,10 +1207,11 @@ struct Index {
         AppStorage.setOrCreate('nodeQualityNetworkRefreshPending', true)
         return
       }
-      this.refreshIpPureInfo()
+      const force = data?.force === true
+      this.refreshIpPureInfo(force)
       // 普通网络/节点变化只跑轻量入口探测；用户在平台检测窗口点击
       // “一键测试”时传 deep=true，才执行上传、会话、媒体和长连接全链路。
-      this.refreshPlatformConnectivity(data?.force === true, data?.deep === true)
+      this.refreshPlatformConnectivity(force, data?.deep === true)
     })
     // 通知事件
     EventHub.on(EventKey.EnabledNotice, async (enadblNotice: boolean) => {
@@ -1303,7 +1308,7 @@ struct Index {
       this.DownloadSpeed = ''
       this.UploadSpeed = ''
       this.ChartData = CHART_NUMBER
-      EventHub.sendEvent(EventKey.checkIpInfo)
+      EventHub.sendEvent(EventKey.checkIpInfo, { force: true })
     })
     // 代理时长
     EventHub.on(EventKey.ProxyDuration, (time:number) => {
@@ -1588,9 +1593,14 @@ struct Index {
    * IPPure 刷新统一由根页面串行执行。刷新过程中再次收到网络/节点变化时，
    * 记录 pending 并在当前请求结束后立刻补跑一次，保证最终显示最新出口。
    */
-  private async refreshIpPureInfo(): Promise<void> {
+  private async refreshIpPureInfo(force: boolean = false): Promise<void> {
+    if (!shouldRunIpPureRefresh(force, this.ipDisplayAddress.length > 0)) {
+      return
+    }
     if (AppStorage.get<boolean>('isCheckIpInfo') === true) {
-      AppStorage.setOrCreate('ipCheckPending', true)
+      if (force) {
+        AppStorage.setOrCreate('ipCheckPending', true)
+      }
       return
     }
     AppStorage.setOrCreate('isCheckIpInfo', true)
@@ -1659,6 +1669,15 @@ struct Index {
       this.theCurrentHomeCard = filterStringsByBooleans(str, 'array') as string[]
     } else if (typeof type == 'undefined') {
       this.uiConfig.isShowHomeCard = JSON.stringify(showHomeCard)
+    } else if (type === 'string') {
+      try {
+        const parsed = JSON.parse(this.uiConfig.isShowHomeCard) as string[]
+        const migrated = migrateLegacyHomeCardOrder(parsed)
+        if (migrated !== parsed) {
+          this.uiConfig.isShowHomeCard = JSON.stringify(migrated)
+          this.theCurrentHomeCard = migrated
+        }
+      } catch (_) {}
     }
     if (typeof this.uiConfig.editWordWrap != 'boolean') {
       this.uiConfig.editWordWrap = true

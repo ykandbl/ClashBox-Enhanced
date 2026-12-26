@@ -134,7 +134,7 @@ export class  ClashConfig {
   "only-proxy"?: boolean = true;
   "unified-delay"?: boolean = true;
   "geodata-mode"?: boolean;
-  "tcp-concurrent"?: boolean;
+  "tcp-concurrent"?: boolean = true;
   // 连接详情和按应用验收需要保留每条连接的 UID 归属。
   "find-process-mode"?: FindProcessMode = FindProcessMode.Always;
   "route-address"?: string[]
@@ -171,7 +171,7 @@ export enum  RouteMode{
   BypassPrivate, // route-address is defaultBypassPrivateRouteAddress
 }
 export class Dns {
-  enable?: boolean = false;
+  enable?: boolean = true;
   "prefer-h3"?: boolean = false;
   listen?: string;
   ipv6?: boolean = false;
@@ -179,7 +179,7 @@ export class Dns {
   "use-system-hosts"?: boolean = true;
   "respect-rules"?: boolean = false;
   "enhanced-mode"?: DnsEnhancedMode = DnsEnhancedMode.FakeIp;
-  "default-nameserver"?: string[] = ["223.5.5.5"]
+  "default-nameserver"?: string[] = ["223.5.5.5", "119.29.29.29"]
   nameserver?: string[] = [
     "https://doh.pub/dns-query",
     "https://dns.alidns.com/dns-query",
@@ -191,11 +191,18 @@ export class Dns {
   "fake-ip-range"?: string = "198.18.0.1/16"
   "fake-ip-filter"?: string[] = [
     "*.lan",
+    "*.local",
+    "+.ntp.org",
+    "time.*.com",
+    "ntp.*.com",
+    "+.stun.*.*",
+    "+.stun.*.*.*",
     "localhost.ptlogin2.qq.com",
   ];
   "fake-ip-filter-mode"?: string[];
   "proxy-server-nameserver"?:string[]=[
     "https://doh.pub/dns-query",
+    "https://dns.alidns.com/dns-query",
   ]
   "fallback-filter": DnsFallbackFilter =  new DnsFallbackFilter();
   "nameserver-policy"?: Record<string, string> = {

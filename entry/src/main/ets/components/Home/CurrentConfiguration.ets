@@ -26,41 +26,39 @@ struct CurrentConfiguration {
 
   build() {
     Column() {
-      Column() {
+      Column({ space: 4 }) {
         CardTitle({ title: $r('app.string.CurrentConfiguration') })
         Text(this.appConfig.currentProfileName ?? $r('app.string.config_name'))
           .fontSize(HomeCardProxyFontSize(this.widthBp, this.heightBp))
           .fontWeight(FontWeight.Bold)
           .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .fontColor($r('sys.color.font_primary'))
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      Button($r('app.string.refresh_IP'))
-        .width(Xb_ToastUtil.px2vp(212))
-        .height(Xb_ToastUtil.px2vp(95))
-        .labelStyle({ overflow: TextOverflow.Clip,
-          maxLines: 1,
-          minFontSize: 6,
-          maxFontSize: 18,
-          font: {
-            size: HomeCardFontSize(this.widthBp, this.heightBp),
-          }
-        })
-        .fontColor(this.icon_emphasize)
-        .fontSize(HomeCardFontSize(this.widthBp, this.heightBp))
-        .backgroundColor($r('app.color.home_card_background'))
-        .onClick(() => {
-          // 在home页添加按钮的半模拟态里和在编辑卡片状态时，无法操作，点击回调写在if判定里
-          if (this.isShowHomeEdit == false) {
-            ClashViewModel.updateProfileConfig(this.appConfig.currentProfileId??'')
-            if (this.uiConfig.isVibrate) {
-              customVibrator.vibratorTriggerOfHapticClockTimer()
+      Row() {
+        Button($r('app.string.refresh_IP'))
+          .height(32)
+          .padding({ left: 14, right: 14 })
+          .fontColor(this.icon_emphasize)
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .backgroundColor($r('app.color.home_card_background'))
+          .onClick(() => {
+            // 在home页添加按钮的半模拟态里和在编辑卡片状态时，无法操作，点击回调写在if判定里
+            if (this.isShowHomeEdit == false) {
+              ClashViewModel.updateProfileConfig(this.appConfig.currentProfileId ?? '')
+              if (this.uiConfig.isVibrate) {
+                customVibrator.vibratorTriggerOfHapticClockTimer()
+              }
             }
-          }
-        })
+          })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Start)
     }
-    .alignItems(HorizontalAlign.End)
+    .alignItems(HorizontalAlign.Start)
     .justifyContent(FlexAlign.SpaceBetween)
     .padding(HomeCardPadding(this.widthBp, this.heightBp))
     .width('100%')

@@ -234,9 +234,10 @@ struct PublicNetwork {
     .id('PublicNetworkId')
     .transition(customAnimationUtil.isOpacity(this.uiConfig))
     .onVisibleAreaChange([0], (isExpanding: boolean) => {
-      // 首帧出现早于冷启动 TUN 恢复。此时直连探测会跨越路由切换并与
-      // 客户端首个请求竞争；启动后的延迟刷新由 Index 统一负责。
-      if (isExpanding && ClashViewModel.vpnStarted) {
+      // 首帧出现早于冷启动 TUN 恢复；已有有效 IP 结果时，页面上下滑动重新
+      // 进入视口绝不应触发重新探测，只有首次无结果且非错误态才补拉一次。
+      if (isExpanding && ClashViewModel.vpnStarted &&
+        !this.ipDisplayAddress && !this.isRefreshing && !this.ipCheckError) {
         EventHub.sendEvent(EventKey.checkIpInfo)
       }
     })
@@ -244,7 +245,7 @@ struct PublicNetwork {
 
   private requestRefresh(): void {
     if (this.isShowHomeEdit || this.isRefreshing) return
-    EventHub.sendEvent(EventKey.checkIpInfo)
+    EventHub.sendEvent(EventKey.checkIpInfo, { force: true })
     if (this.uiConfig.isVibrate) customVibrator.vibratorTriggerOfHapticClockTimer()
   }
 

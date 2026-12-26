@@ -2618,23 +2618,23 @@
     },
     {
       "name": "data_reset_ui_subtitle",
-      "value": "还原外观、通知等偏好，保留订阅和平台账号"
+      "value": "还原外观、通知等偏好，保留配置与订阅"
     },
     {
       "name": "data_reset_ui_confirm",
-      "value": "将停止 VPN 并还原界面与通知偏好。订阅和平台账号保持不变。"
+      "value": "将停止 VPN 并还原界面与通知偏好。配置与订阅保持不变。"
     },
     {
       "name": "data_clear_profiles",
-      "value": "删除订阅与平台账号"
+      "value": "删除全部配置与订阅"
     },
     {
       "name": "data_clear_profiles_subtitle",
-      "value": "删除全部配置、节点缓存及 BitzNet/萤火虫登录凭据"
+      "value": "删除全部配置、订阅信息及节点缓存"
     },
     {
       "name": "data_clear_profiles_confirm",
-      "value": "将永久删除全部订阅、节点缓存和平台登录凭据。"
+      "value": "将永久删除全部配置、订阅信息和节点缓存。"
     },
     {
       "name": "data_full_reset",
@@ -2642,7 +2642,7 @@
     },
     {
       "name": "data_full_reset_subtitle",
-      "value": "清理订阅、账号、覆写和全部应用偏好"
+      "value": "清理配置、订阅、覆写和全部应用偏好"
     },
     {
       "name": "data_full_reset_confirm",
@@ -2658,7 +2658,7 @@
     },
     {
       "name": "data_management_tip",
-      "value": "删除操作会先停止 VPN。平台账号密码保存在独立加密存储中，选择对应清理项时会一并删除。"
+      "value": "删除操作会先停止 VPN，再清理所选的本地数据与缓存。"
     },
     {
       "name": "data_reset_complete",
@@ -2666,7 +2666,7 @@
     },
     {
       "name": "data_profiles_cleared",
-      "value": "订阅与平台账号已删除"
+      "value": "配置与订阅已删除"
     },
     {
       "name": "data_full_reset_complete",
@@ -2702,7 +2702,7 @@
     },
     {
       "name": "backup_credentials_excluded",
-      "value": "安全提示：备份文件包含配置与订阅信息，但不包含 BitzNet、萤火虫账号密码；恢复后需要重新登录。"
+      "value": "安全提示：备份文件包含配置与订阅链接，请妥善保管，不要公开分享。"
     },
     {
       "name": "RuleTemplates",

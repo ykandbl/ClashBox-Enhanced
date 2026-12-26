@@ -38,6 +38,7 @@ import NodeQualityService, { NodeQualityMode, NodeQualityResult, nodeQualityCach
   NodeQualityHistorySample, NodeQualityHistorySummary, autoFailoverHistoryScore,
   compactNodeQualitySample, dailyExperienceScore,
   selectQualityCandidates, summarizeNodeQualityHistory } from '../common/utils/NodeQualityService';
+import { filterPhysicalDnsServers, PhysicalNetworkSnapshot } from '../common/utils/NetworkSafeguardUtil';
 
 export type DelayInfo = NodeDelayResult
 
@@ -150,6 +151,13 @@ export class ClashViewModel {
   private networkRecoveryPending: boolean = false
   /** Last physical default network applied to the native route table. */
   private activePhysicalNetworkKey: string = ''
+  private lastPhysicalNetwork: PhysicalNetworkSnapshot = {
+    iface: '',
+    bearer: '',
+    ipv4Addresses: [],
+    dnsServers: [],
+    updatedAt: 0
+  }
   static promptAction: PromptAction
   async init(context: Context, promptAction: PromptAction) {
     AppState.globalUA =  "clash.meta/1.19.5"
@@ -1520,7 +1528,7 @@ export class ClashViewModel {
     }
     EventHub.sendEvent(EventKey.StopedClash)
     EventHub.sendEvent(EventKey.StopedClashEntry)
-    EventHub.sendEvent(EventKey.checkIpInfo)
+    EventHub.sendEvent(EventKey.checkIpInfo, { force: true })
     cardManager.pushCartProxyMode(false)
   }
 
@@ -1763,7 +1771,7 @@ export class ClashViewModel {
     EventHub.sendEvent(EventKey.StopedClash)
     // EntryAbility里的停止后操作
     EventHub.sendEvent(EventKey.StopedClashEntry)
-    EventHub.sendEvent(EventKey.checkIpInfo)
+    EventHub.sendEvent(EventKey.checkIpInfo, { force: true })
     cardManager.pushCartProxyMode(this.vpnStarted)
     this.proxyStartedTimer.reset()
   }
@@ -1979,13 +1987,13 @@ export class ClashViewModel {
           `默认网络没有可用 IPv4 iface=${interfaceName}, netId=${netHandle.netId}`)
         return false
       }
-      const physicalDnses: string[] = (properties.dnses ?? [])
-        .filter((item) => item.family === 1 && !!item.address &&
-          !item.address.startsWith('172.19.0.') && item.address !== '127.0.0.1')
+      const rawPhysicalDnses: string[] = (properties.dnses ?? [])
+        .filter((item) => !!item.address)
         .map((item): string => item.address.trim())
+      const physicalDnses: string[] = filterPhysicalDnsServers(rawPhysicalDnses)
       const bearer = capabilities.bearerTypes.map((item): string => `${item}`).join(',')
-      const networkKey = `${netHandle.netId}|${interfaceName}|${bearer}|` +
-        addresses.map((item): string => item.ipAddress.address).join(',')
+      const ipv4List = addresses.map((item): string => item.ipAddress.address)
+      const networkKey = `${netHandle.netId}|${interfaceName}|${bearer}|${ipv4List.join(',')}`
       const previousKey = this.activePhysicalNetworkKey
       const changed = previousKey.length > 0 && previousKey !== networkKey
       const interfaceError = await this.socketProxy.setNetInterfaces(addresses)
@@ -2002,6 +2010,13 @@ export class ClashViewModel {
         }
       }
       this.activePhysicalNetworkKey = networkKey
+      this.lastPhysicalNetwork = {
+        iface: interfaceName,
+        bearer: this.formatBearerTypes(capabilities.bearerTypes),
+        ipv4Addresses: ipv4List,
+        dnsServers: physicalDnses,
+        updatedAt: Date.now()
+      }
       hilog.info(0xA003, 'NetworkRecovery',
         `网络接口已更新 generation=${generation}, netId=${netHandle.netId}, iface=${interfaceName}, ` +
         `bearer=${bearer}, ipv4=${addresses.length}, dns=${physicalDnses.length}, changed=${changed}`)
@@ -2009,6 +2024,55 @@ export class ClashViewModel {
     } catch (error) {
       hilog.debug(0xA003, 'NetworkRecovery', `读取物理接口快照失败：${(error as Error).message}`)
       return false
+    }
+  }
+
+  private formatBearerTypes(types: connection.NetBearType[]): string {
+    const labels: string[] = []
+    for (const bearerType of types) {
+      if (bearerType === connection.NetBearType.BEARER_WIFI) labels.push('Wi-Fi')
+      else if (bearerType === connection.NetBearType.BEARER_CELLULAR) labels.push('蜂窝数据')
+      else if (bearerType === connection.NetBearType.BEARER_ETHERNET) labels.push('以太网')
+      else if (bearerType === connection.NetBearType.BEARER_VPN) labels.push('VPN')
+    }
+    return labels.length > 0 ? labels.join(' / ') : '未知'
+  }
+
+  getPhysicalNetworkSnapshot(): PhysicalNetworkSnapshot {
+    return {
+      iface: this.lastPhysicalNetwork.iface,
+      bearer: this.lastPhysicalNetwork.bearer,
+      ipv4Addresses: this.lastPhysicalNetwork.ipv4Addresses.slice(),
+      dnsServers: this.lastPhysicalNetwork.dnsServers.slice(),
+      updatedAt: this.lastPhysicalNetwork.updatedAt
+    }
+  }
+
+  async probePhysicalNetworkSnapshot(): Promise<PhysicalNetworkSnapshot> {
+    try {
+      const netHandle = await this.resolvePhysicalNetHandle()
+      if (!netHandle) {
+        return this.getPhysicalNetworkSnapshot()
+      }
+      const properties = await connection.getConnectionProperties(netHandle)
+      const capabilities = await connection.getNetCapabilities(netHandle)
+      const ipv4List = properties.linkAddresses
+        .filter((item) => item.address.family === 1)
+        .map((item): string => item.address.address)
+      const dnsServers = filterPhysicalDnsServers((properties.dnses ?? [])
+        .filter((item) => !!item.address)
+        .map((item): string => item.address.trim()))
+      const snapshot: PhysicalNetworkSnapshot = {
+        iface: properties.interfaceName ?? '',
+        bearer: this.formatBearerTypes(capabilities.bearerTypes),
+        ipv4Addresses: ipv4List,
+        dnsServers: dnsServers,
+        updatedAt: Date.now()
+      }
+      this.lastPhysicalNetwork = snapshot
+      return snapshot
+    } catch (_) {
+      return this.getPhysicalNetworkSnapshot()
     }
   }
 

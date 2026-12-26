@@ -120,6 +120,7 @@ export let showHomeCard = [
   'mode',
   'data',
   'node',
+  'config',
   'ip',
   'f_node',
   'f_config',

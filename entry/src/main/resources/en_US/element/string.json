@@ -2618,23 +2618,23 @@
     },
     {
       "name": "data_reset_ui_subtitle",
-      "value": "Reset appearance and notifications; keep profiles and accounts"
+      "value": "Reset appearance and notifications; keep profiles and subscriptions"
     },
     {
       "name": "data_reset_ui_confirm",
-      "value": "The VPN will stop and UI preferences will reset. Profiles and platform accounts stay intact."
+      "value": "The VPN will stop and UI preferences will reset. Profiles and subscriptions stay intact."
     },
     {
       "name": "data_clear_profiles",
-      "value": "Remove profiles and accounts"
+      "value": "Remove profiles and subscriptions"
     },
     {
       "name": "data_clear_profiles_subtitle",
-      "value": "Remove all profiles, node cache and platform credentials"
+      "value": "Remove all profiles, subscriptions and node cache"
     },
     {
       "name": "data_clear_profiles_confirm",
-      "value": "This permanently removes all profiles, node cache and platform credentials."
+      "value": "This permanently removes all profiles, subscriptions and node cache."
     },
     {
       "name": "data_full_reset",
@@ -2642,7 +2642,7 @@
     },
     {
       "name": "data_full_reset_subtitle",
-      "value": "Erase profiles, accounts, overrides and all preferences"
+      "value": "Erase profiles, subscriptions, overrides and all preferences"
     },
     {
       "name": "data_full_reset_confirm",
@@ -2658,7 +2658,7 @@
     },
     {
       "name": "data_management_tip",
-      "value": "Delete actions stop the VPN first. Platform credentials are stored separately with encryption and are erased by the corresponding action."
+      "value": "Delete actions stop the VPN first before clearing the selected local data and cache."
     },
     {
       "name": "data_reset_complete",
@@ -2666,7 +2666,7 @@
     },
     {
       "name": "data_profiles_cleared",
-      "value": "Profiles and accounts removed"
+      "value": "Profiles and subscriptions removed"
     },
     {
       "name": "data_full_reset_complete",
@@ -2702,7 +2702,7 @@
     },
     {
       "name": "backup_credentials_excluded",
-      "value": "Security note: backups include profiles and subscriptions, but exclude BitzNet and YHC passwords. Sign in again after restoring."
+      "value": "Security note: backups include profiles and subscription URLs. Keep them private and do not share publicly."
     },
     {
       "name": "RuleTemplates",

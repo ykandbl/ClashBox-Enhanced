@@ -81,6 +81,10 @@ export struct UpdateLog {
 export const UpdateLogData: TCItemProp[] = [
   // 名称：版本号+时间
   {
+    title: '2.2.0 2026.12.26',
+    content: '* 升级 Mihomo 内核至 v1.19.36（ohos.r45）：新增 NaiveProxy 出站/入站与 UoT、Sudoku v2 支持；修复双栈 Socket 下 IPv4 流量漏匹配 UID/PROCESS-NAME 规则、DoH 连接清理、h2mux padding 及 Trojan WS / SS 分享链接解析问题\n* 更新内置 MetaCubeX Geo 数据库（GeoIP.dat、GeoSite.dat、geoip.metadb、ASN.mmdb）至 2026-12-26 最新版，包体同时瘦身约 5 MB\n* 优化海外应用冷启动速度（如 ChatGPT 加载模型与发送按钮）：运行时代理侧 DNS 优先走隧道内 1.1.1.1 UDP（保留 DoH 兜底）以消除双重 TLS 握手延迟，默认开启 tcp-concurrent\n* 优化主页卡片布局与 IPPure 体验：补齐默认主页 2×2 对称排版并自动迁移旧默认布局（消除右下角空缺），增加孤立小卡片自动通栏兜底；修复主页上下滑动反复触发 IPPure 转圈重测的 Bug\n* 代理页新增节点搜索栏：支持按节点名称或协议类型实时筛选（支持空格多关键词），同时适配标签页与列表两种分组视图并显示实时匹配计数\n* 升级「运行诊断」页面：新增一键复制脱敏诊断摘要、底层物理网卡与注入 DNS 实时显示、TUN / Fake-IP / DNS 自检告警，以及一键海外平台连通性体检\n* 增强网络防呆保护与四语种文案清理：自动过滤 IPv4/IPv6 TUN DNS 自环与回环地址，检测 TUN 与 fake-ip-range 冲突；修复脱敏正则键名替换异常；清理残留旧账号文案并新增一键回归检查脚本'
+  },
+  {
     title: '2.1.0 2026.12.13',
     content: '* 升级 Mihomo 内核至 v1.19.35（ohos.r44）并更新配套 gVisor，修复 DoH 拨号堆积、切网 DNS 单飞复用、sing-mux 半关闭及 DIRECT UDP 自环问题\n* 适配鸿蒙 7（API 26）系统原生沉浸光感悬浮底栏（Tabs.barFloatingStyle），API 17–25 低版本自动平滑回退；右下角代理开关仅在主页展示，避免与配置/代理页悬浮键冲突\n* 重构配置卡片与添加/编辑配置页面 UI，移除账号服务商登录及衍生轮询逻辑，移除配置卡片“尚未获取套餐额度”占位提示\n* 修复一键测速完成后误显“旧版测速结果，请重测”与双列卡片延迟被挤掉的 Bug；精简测速弹窗、进度胶囊防溢出并支持随时点击停止、自动跳过订阅信息占位节点\n* 接入系统 DNS 注入与连接池重置：切网（Wi-Fi/5G）与切换代理节点时自动刷新 DNS 并重置 DoH 长连接，改善海外访问偶发断流\n* 同步更新用户协议、隐私声明与关于页面维护者与仓库信息（BaiLe / ykandbl）'
   },

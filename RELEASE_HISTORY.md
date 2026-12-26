@@ -1,5 +1,16 @@
 # ClashBox 版本历史
 
+## 2.2.0 · 2026-12-26 · BaiLe 维护分支
+
+- 升级 Mihomo 核心至 `v1.19.36-ohos.r45`（`d3dadabf`）：新增 NaiveProxy 出站/入站与 UoT、Sudoku v2 支持；合入上游双栈 Socket 下 IPv4 流量漏匹配 `UID/PROCESS-NAME` 规则修复（`#3497`）、DoH `httputils.CloseTransport` 统一清理、`h2mux` 未初始化 padding 修复与 Trojan WS / 旧版 SS 链接解析修复。
+- 更新内置 MetaCubeX Geo 数据库（`GeoIP.dat`、`GeoSite.dat`、`geoip.metadb`、`ASN.mmdb`）至 2026-12-26 最新版（较旧版瘦身约 5 MB）。
+- 优化海外应用（如 ChatGPT）冷启动加载速度：运行时代理侧 DNS 优先经已加密代理隧道直发 `1.1.1.1` UDP DNS 并保留 DoH 兜底（消除冷启动双重 TLS+HTTP/2 握手风暴），同时默认开启 `tcp-concurrent`。
+- 优化主页卡片布局与 IPPure 卡片体验：默认主页补齐「当前配置」与「当前节点」成对排版（并自动迁移未自定义的旧默认布局），同时为手机双列模式增加孤立小卡片自动通栏兜底，彻底消除右下角空缺；修复主页上下滑动时 `onVisibleAreaChange` 反复清空并重测 IPPure 的问题（保留手动点击刷新、启停 VPN、切换节点与切网时的强制刷新）。
+- 代理页新增节点搜索与筛选栏：顶栏点击放大镜展开/收起，支持按节点名称或协议类型实时多关键词过滤（同时支持标签页与列表视图），并展示当前分组实时匹配数量与空状态提示。
+- 升级「设置 → 运行诊断」：新增「复制诊断摘要」一键复制到剪贴板、底层物理网卡与注入 DNS 状态展示、TUN / Fake-IP / DNS 冲突自检告警，以及内置「一键连通性体检」（并发检测 ChatGPT / Gemini / Grok / X / Telegram 并纳入脱敏报告）。
+- 增强网络防呆保护与单测覆盖（`NetworkSafeguardUtil`）：统一过滤 IPv4/IPv6 TUN DNS 自环与回环地址，检测 TUN 与 `fake-ip-range` CIDR 重叠及 Fake-IP 缺少内置 DNS 场景；修复 `RuntimeDiagnosticsService` 敏感键名脱敏正则的非捕获组缺陷。
+- 清理全部 4 种语言资源中数据管理与备份提示残留的旧第三方账号文案，并新增 `scripts/run-all-checks.sh` 一键运行全部 7 套回归测试与公开快照安全审计。
+
 ## 2.1.0 · 2026-12-13 · BaiLe 维护分支
 
 - 升级 Mihomo 核心至 `v1.19.35-ohos.r44` 及配套 gVisor（`e2cbcd6`），保留鸿蒙验证的 gVisor/Mixed 栈保护，合入上游 DoH 超时收敛、切网 DNS `ResetConnection` 单飞重置、`sing-mux` 半关闭与 DIRECT UDP 自环修复。

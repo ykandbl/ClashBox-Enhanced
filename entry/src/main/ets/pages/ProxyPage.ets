@@ -30,6 +30,7 @@ import { Xb_TabBarVertical, Xb_ToastUtil } from 'xb_components'
 import { NodeQualityResult } from '../common/utils/NodeQualityService'
 import { isImmersiveMaterialActive } from '../common/utils/ImmersiveMaterialUtil'
 import { NodeDelayResult } from '../common/utils/NodeDelayRunner'
+import { filterProxyItemsByQuery } from '../common/utils/NetworkSafeguardUtil'
 
 
 // 定义日志组件名
@@ -76,6 +77,9 @@ struct ProxyPage {
   @StorageLink('nodeQualityTestProgress') nodeQualityTestProgress: string = '0/0'
   // 窗口模式
   @StorageProp('WindowMode') windowMode: boolean = false
+  // 节点搜索栏状态
+  @State isSearchExpanded: boolean = false
+  @State proxySearchKeyword: string = ''
   // 半模态页
   @State isShowProxyBindSheet: boolean = false
   @Consume isSmallSquareScreen: boolean
@@ -137,21 +141,33 @@ struct ProxyPage {
             title: getResourceString($r('app.string.Proxy'), this),
             titleFontSize: this.curYOffset < 0 ? TAB_CONTENT_TITLE_FONT_SIZE - this.curYOffset / 100 : TAB_CONTENT_TITLE_FONT_SIZE,
             iconSize: this.windowMode ? 18 : (this.curYOffset < 0 ? 24 - this.curYOffset / 100 : 24),
-            icons: [$r('sys.symbol.heart_slash'), $r('sys.symbol.puzzle'), $r('sys.symbol.square_and_pencil')],
-            // 一键取消所有收藏按钮                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              点击事件
+            icons: [
+              $r('sys.symbol.magnifyingglass'),
+              $r('sys.symbol.heart_slash'),
+              $r('sys.symbol.puzzle'),
+              $r('sys.symbol.square_and_pencil')
+            ],
+            // 展开/收起节点搜索栏
             onFClick: () => {
+              this.isSearchExpanded = !this.isSearchExpanded
+              if (!this.isSearchExpanded) {
+                this.proxySearchKeyword = ''
+              }
+            },
+            // 一键取消所有收藏按钮
+            onSClick: () => {
               this.favoriteProxys.clear()
               this.showStart = true
               Xb_ToastUtil.showToast({ message: $r('app.string.uncollected_all_tip') })
             },
             // 提供者按钮
-            onSClick: () => {
+            onTClick: () => {
               this.isStylesEdit = false
               this.isShowProxyBindSheet = true
               this.isEnableIndexForegroundBlur = true
             },
             // 编辑图标
-            onTClick: () => {
+            onFoClick: () => {
               this.isStylesEdit = true
               this.isShowProxyBindSheet = true
               this.isEnableIndexForegroundBlur = true
@@ -174,6 +190,51 @@ struct ProxyPage {
           Column() {
             if (!this.isPXSecScreen) {
               Blank().height((this.isRolling && this.isSmallSquareScreen) ? this.heightTop : TAB_CONTENT_TITLE_HEIGHT)
+            }
+            if (this.isSearchExpanded && !this.isPXSecScreen) {
+              Row() {
+                Row({ space: 8 }) {
+                  SymbolGlyph($r('sys.symbol.magnifyingglass'))
+                    .fontSize(18)
+                    .fontColor([$r('sys.color.icon_secondary')])
+                  TextInput({ text: this.proxySearchKeyword, placeholder: '搜索节点名称或协议（支持空格多关键词）' })
+                    .layoutWeight(1)
+                    .height(36)
+                    .backgroundColor(Color.Transparent)
+                    .fontSize(14)
+                    .placeholderFont({ size: 13 })
+                    .padding({ left: 0, right: 0 })
+                    .onChange((value: string) => {
+                      this.proxySearchKeyword = value
+                    })
+                  if (this.proxySearchKeyword.trim().length > 0) {
+                    Text(this.currentGroupMatchBadge())
+                      .fontSize(12)
+                      .fontColor(this.icon_emphasize)
+                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                      .borderRadius(8)
+                      .backgroundColor($r('sys.color.comp_background_tertiary'))
+                    SymbolGlyph($r('sys.symbol.xmark_circle'))
+                      .fontSize(18)
+                      .fontColor([$r('sys.color.icon_secondary')])
+                      .onClick(() => {
+                        this.proxySearchKeyword = ''
+                      })
+                  }
+                }
+                .width('100%')
+                .height(42)
+                .padding({ left: 12, right: 12 })
+                .borderRadius(21)
+                .backgroundColor($r('app.color.container_background'))
+              }
+              .width('100%')
+              .padding({
+                left: TabContentTitleMargin(this.widthBp, this.heightBp),
+                right: TabContentTitleMargin(this.widthBp, this.heightBp),
+                top: 2,
+                bottom: 6
+              })
             }
             Scroll() {
               // 标签分组页 start
@@ -214,6 +275,7 @@ struct ProxyPage {
                         ProxyGroupItemSelected: this.appConfig.proxyCardSize,
                         disabled: group.type !== ProxyType.Selector,
                         selectedProxy: this.getSelectedProxyName(group),
+                        searchKeyword: this.proxySearchKeyword,
                         OnProxyChange: (item) => {
                           return this.changeProxy(group.name, item)
                         }
@@ -274,7 +336,7 @@ struct ProxyPage {
                 // 标签分组页 End
                 // 列表分组页 Start
                 else if (this.appConfig.proxyGroupType === ProxyGroupType.List) {
-                  ProxyArrangement()
+                  ProxyArrangement({ searchKeyword: this.proxySearchKeyword })
                     .padding({ bottom: !this.uiConfig.isBlurr ? 20 : 50 })
                 }
               }.width('100%')
@@ -456,6 +518,13 @@ struct ProxyPage {
     .id('DailyExperienceBatchButton')
     .accessibilityText(this.nodeQualityTestRunning || this.nodeDelayBatchRunning ?
       `日常体验测试中 ${this.nodeQualityTestProgress}，点击停止` : '一键测试并按日常体验推荐节点')
+  }
+
+  private currentGroupMatchBadge(): string {
+    const group = this.proxyGroups.getData(this.currentProxyIndex)
+    const items = (group?.proxies as ProxyItem[] | undefined) ?? []
+    const matched = filterProxyItemsByQuery(items, this.proxySearchKeyword).length
+    return `${matched}/${items.length}`
   }
 
   private compactExperienceProgress(): string {

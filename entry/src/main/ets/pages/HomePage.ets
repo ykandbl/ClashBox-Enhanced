@@ -49,6 +49,11 @@ import { RoundButton } from '../components/Common/RoundButton'
 import { Xb_GetResourceString, Xb_ToastUtil } from 'xb_components'
 import { Xb_AnimationStyle } from 'xb_components'
 import { sortByCustomOrder } from '../common/utils/SortUtil'
+import {
+  HomeCardEffectiveLayout,
+  migrateLegacyHomeCardOrder,
+  resolveTwoColumnHomeCardLayout
+} from '../common/utils/HomeLayoutUtil'
 
 
 @Entry
@@ -418,8 +423,14 @@ struct Home {
 
   aboutToAppear(): void {
     // 初始化主页卡片布局
-    if (this.uiConfig.isShowHomeCard)
-      this.theCurrentHomeCard = JSON.parse(this.uiConfig.isShowHomeCard)
+    if (this.uiConfig.isShowHomeCard) {
+      const parsedCards = JSON.parse(this.uiConfig.isShowHomeCard) as string[]
+      const migratedCards = migrateLegacyHomeCardOrder(parsedCards)
+      if (migratedCards !== parsedCards) {
+        this.uiConfig.isShowHomeCard = JSON.stringify(migratedCards)
+      }
+      this.theCurrentHomeCard = migratedCards
+    }
     hilog.info(0xFF00, "HomeTestTag", "布局初始化为： %{public}s", JSON.stringify(this.theCurrentHomeCard))
     this.homeCardList = sortByCustomOrder(HomeCards.filter(value => this.theCurrentHomeCard.includes(value.key)), this.theCurrentHomeCard, 'key')
     if (this.tabCurrentPage == 0) {
@@ -587,10 +598,15 @@ struct HomeCard {
   // 高度断点
   @StorageLink ('currentHeightBreakpoint') heightBp: HeightBreakpoint = 0
 
+  private effectiveLayout(): HomeCardEffectiveLayout {
+    const isTwoColumnPhone = this.widthBp < 2 && !this.isShowDeleteButton
+    return resolveTwoColumnHomeCardLayout(this.homeCardList, this.index, isTwoColumnPhone)
+  }
+
   build() {
     GridCol({
       span: {
-        sm: HomeCardSpan36sm(this.widthBp, this.heightBp) * this.item.spanMultiple,
+        sm: HomeCardSpan36sm(this.widthBp, this.heightBp) * this.effectiveLayout().spanMultiple,
         md: HomeCardSpan346md(this.widthBp, this.heightBp) * this.item.spanMultiple,
         lg: HomeCardSpan346lg(this.widthBp, this.heightBp) * this.item.spanMultiple
       },
@@ -603,7 +619,7 @@ struct HomeCard {
         // 删除角标
         if (this.isShowDeleteButton) {
           DeleteButton()
-            .position({ x: this.item.spanMultiple == 2 ? '95%' : '92%', y: -4 })
+            .position({ x: this.effectiveLayout().spanMultiple == 2 ? '95%' : '92%', y: -4 })
             .onClick(() => {
               Xb_AnimationStyle.animToAPI18(() => {
                 const index = this.homeCardList.findIndex(value => this.item.key == value.key)
@@ -617,7 +633,7 @@ struct HomeCard {
     }
     .height(160)
     .borderRadius(20)
-    .aspectRatio(this.item.aspectRatio)
+    .aspectRatio(this.effectiveLayout().aspectRatio)
     .backgroundColor($r('app.color.container_background'))
     // .borderWidth(2).borderColor(Color.Red)
     .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))

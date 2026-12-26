@@ -20,6 +20,7 @@ import { Xb_ToastUtil } from 'xb_components';
 import { EventHub, EventKey } from '../../common/EventHub';
 import { emptyNodeDelay, NodeDelayResult, nodeDelayErrorText, nodeDelayText } from '../../common/utils/NodeDelayRunner';
 import NodeQualityService, { NodeQualityMode, NodeQualityResult, nodeQualityBrief } from '../../common/utils/NodeQualityService';
+import { filterProxyItemsByQuery } from '../../common/utils/NetworkSafeguardUtil';
 
 // 组件名
 const componentName: string = 'ProxyPage'
@@ -106,6 +107,8 @@ struct ProxyGroupItem {
   // through syncSelectedProxy when no local selection is in flight.
   @State selectedNodeName: string = ''
   @Prop disabled: boolean
+  @Prop @Watch('applySort') searchKeyword: string = ''
+  @State visibleNodeCount: number = 0
   // 宽度断点
   @StorageLink ('currentWidthBreakpoint') widthBp: WidthBreakpoint = 1
   // 高度断点
@@ -137,6 +140,23 @@ struct ProxyGroupItem {
   }
 
   build() {
+    if (this.searchKeyword.trim().length > 0 && this.visibleNodeCount === 0) {
+      Column({ space: 8 }) {
+        SymbolGlyph($r('sys.symbol.magnifyingglass'))
+          .fontSize(32)
+          .fontColor([$r('sys.color.icon_tertiary')])
+        Text('未找到匹配的节点')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('sys.color.font_secondary'))
+        Text(`当前关键词：${this.searchKeyword.trim()}`)
+          .fontSize(12)
+          .fontColor($r('sys.color.font_tertiary'))
+      }
+      .width('100%')
+      .height('60%')
+      .justifyContent(FlexAlign.Center)
+    } else {
     List({ space: 10, initialIndex: 0 }) {
       LazyForEach(this.proxyLazyItems, (item: ProxyItem, index: number) => {
         ListItem() {
@@ -247,6 +267,7 @@ struct ProxyGroupItem {
         this.isEnableIndexForegroundBlur = false
       }
     })
+    }
   }
 
   /** 速度与延迟区别弹窗 */
@@ -321,17 +342,20 @@ struct ProxyGroupItem {
   applySort(): void {
     if (!this.proxyitems) {
       console.error(`ProxySort 节点数据不存在`)
+      this.visibleNodeCount = 0
       return
     }
+    const filtered = filterProxyItemsByQuery(this.proxyitems, this.searchKeyword)
+    this.visibleNodeCount = filtered.length
     if (this.appConfig.proxySort == ProxySort.Default) {
-      this.proxyLazyItems.DefaultSortItems(this.proxyitems)
+      this.proxyLazyItems.DefaultSortItems(filtered)
     } else if (this.appConfig.proxySort == ProxySort.Title) {
-      this.proxyLazyItems.NameSortItems(this.proxyitems)
+      this.proxyLazyItems.NameSortItems(filtered)
     } else if (this.appConfig.proxySort == ProxySort.Delay) {
-      this.proxyLazyItems.LatencySortItems(this.proxyitems)
+      this.proxyLazyItems.LatencySortItems(filtered)
       hilog.info(0xFF00, "ProxySort ProxyPageLatencyTag", "延迟排序成功 %{public}s", this.appConfig.proxySort)
     } else if (this.appConfig.proxySort == ProxySort.Experience) {
-      this.proxyLazyItems.ExperienceSortItems(this.proxyitems)
+      this.proxyLazyItems.ExperienceSortItems(filtered)
       hilog.info(0xFF00, 'ProxySort ProxyPageExperienceTag', '日常体验推荐排序成功')
     }
     console.log(`ProxySort 排序类型：${this.appConfig.proxySort}, 节点数量：${this.proxyLazyItems.totalCount()}个`)

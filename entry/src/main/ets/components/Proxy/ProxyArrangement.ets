@@ -32,6 +32,7 @@ struct ProxyArrangement {
   /* 当前设备`height`是否符合(320vp< height <= 500vp) */
   @StorageLink ('isLandscapePhone') private isLandscapePhone: boolean = false
   @StorageLink('favoriteProxys') favoriteProxys: Map<string, string> = new Map<string, string>([])
+  @Prop searchKeyword: string = ''
 
   private  proxyScroller: ListScroller = new ListScroller()
 
@@ -50,6 +51,7 @@ struct ProxyArrangement {
               ProxyGroupItemSelected: this.appConfig.proxyCardSize,
               disabled: group.type !== ProxyType.Selector,
               selectedProxy: this.getCurrentProxyName(group),
+              searchKeyword: this.searchKeyword,
               OnProxyChange: (item) => {
                 return this.changeProxy(group.name, item)
               }

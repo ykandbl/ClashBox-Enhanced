@@ -152,7 +152,7 @@ struct ProxyINFO {
             //在home页在编辑卡片状态时，无法操作，点击回调写在if判定里
             if ( this.isShowHomeEdit===false) {
               this.remoteIp = null
-              EventHub.sendEvent(EventKey.checkIpInfo)
+              EventHub.sendEvent(EventKey.checkIpInfo, { force: true })
               if (this.uiConfig.isVibrate) {
                 customVibrator.vibratorTriggerOfHapticClockTimer()
               }
@@ -168,8 +168,8 @@ struct ProxyINFO {
     .onVisibleAreaChange([0],(isExpanding: boolean, currentRatio: number) => {
       console.debug('显示 ProxyINFO -', isExpanding, currentRatio)
 
-      // 当组件显示的时候 -> 执行一次 IP刷新
-      if (isExpanding && ClashViewModel.vpnStarted) {
+      // 仅在尚未获取到 IP 时补拉一次，避免页面上下滑动反复重测
+      if (isExpanding && ClashViewModel.vpnStarted && !this.remoteIp?.ip) {
         EventHub.sendEvent(EventKey.checkIpInfo)
       }
     })
