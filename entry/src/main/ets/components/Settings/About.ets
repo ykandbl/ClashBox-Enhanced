@@ -17,7 +17,24 @@ import TopBuilder from "./TopBuilder"
 import { Xb_Studio, Xb_ToastUtil,} from "xb_components"
 import { hilog } from "@kit.PerformanceAnalysisKit"
 import { LengthMetrics, PromptAction, SymbolGlyphModifier } from "@kit.ArkUI"
-import { AppConfig, ClashCore, isEnd, UIConfig } from "../../entryability/AppState"
+import { AppConfig, AppState, ClashCore, isEnd, UIConfig } from "../../entryability/AppState"
+import { ClashConfig } from "proxy_core"
+import ClashViewModel from "../../entryability/ClashViewModel"
+import { common } from "@kit.AbilityKit"
+import AppReleaseUpdateService, {
+  APP_RELEASES_URL,
+  AppReleaseInfo,
+  ReleaseDownloadProgress,
+  ReleaseDownloadResult,
+  ReleaseDownloadStats,
+  ReleaseDownloadTask
+} from "../../common/utils/AppReleaseUpdateService"
+import {
+  formatByteSize,
+  formatDownloadCount,
+  formatDownloadSpeed
+} from "../../common/utils/ReleaseUpdateHelpers"
+import { shareFileByPath } from "../../common/utils/SystemShareUtil"
 import { customAnimationUtil } from "../../common/utils/Animation"
 import { removeItemsByIndex } from "../../common/utils/RemoveItemsUtils"
 import { customVibrator } from "../../common/utils/VibratorUtil"
@@ -46,7 +63,9 @@ struct About {
   @StorageLink ('currentWidthBreakpoint') widthBp: WidthBreakpoint = 1
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
   @StorageLink('appConfig') appConfig: AppConfig = new AppConfig()
+  @StorageLink('clashConfig') clashConfig: ClashConfig = new ClashConfig()
   @StorageLink ('isLandscapePhone') isLandscapePhone: boolean = false
+  @State downloadStats: ReleaseDownloadStats | null = null
   // 点击次数
   @State clickCount: number = 0
   // 实验功能开关列表行数据
@@ -232,6 +251,16 @@ struct About {
     if (this.uiConfig.enabledADvanced === false && this.aboutList.length === 6) {
       this.aboutList = removeItemsByIndex(this.aboutList, [1])
     }
+    const mixedPort = Number(this.clashConfig['mixed-port'] ?? 7890)
+    void AppReleaseUpdateService.fetchTotalDownloadStats(
+      ClashViewModel.vpnStarted,
+      mixedPort,
+      AppState.versionName
+    ).then((stats: ReleaseDownloadStats | null): void => {
+      if (stats) {
+        this.downloadStats = stats
+      }
+    })
   }
 
   aboutToDisappear(): void {
@@ -263,13 +292,27 @@ struct About {
             // 名称
             Image($r("app.media.clash_box_blue"))
               .width(192)
+            if (this.downloadStats && this.downloadStats.displayText.length > 0) {
+              Row({ space: 6 }) {
+                SymbolGlyph($r('sys.symbol.arrowshape_down_to_line_fill'))
+                  .fontSize(13)
+                  .fontColor([this.icon_emphasize])
+                Text(`全版本累计下载 ${this.downloadStats.displayText} 次`)
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('sys.color.font_secondary'))
+              }
+              .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+              .borderRadius(14)
+              .backgroundColor($r('app.color.container_background'))
+            }
           }
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
           .width('100%')
          // .backgroundColor($r('app.color.container_background'))
           .borderRadius(BORDER_RADIUS_20)
-          .height(220)
+          .height(this.downloadStats ? 248 : 220)
         }
         .margin({bottom: 10 })
            .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
@@ -927,141 +970,380 @@ export struct FAQ {
  */
 @Component
 export struct CheckUpdate {
-
-  @State updateList: CheckUpdateListItemProp[] = []
   @Consume('NavSettingsPathStack') SettingsPageInfos: NavPathStack
-  // 高度断点
-  @StorageLink ('currentHeightBreakpoint') heightBp: HeightBreakpoint = 0
-  // 宽度断点
-  @StorageLink ('currentWidthBreakpoint') widthBp: WidthBreakpoint = 1
-  private promptAction: PromptAction = this.getUIContext().getPromptAction()
+  @StorageLink('currentHeightBreakpoint') heightBp: HeightBreakpoint = 0
+  @StorageLink('currentWidthBreakpoint') widthBp: WidthBreakpoint = 1
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
-  /* 主题色 */
+  @StorageLink('clashConfig') clashConfig: ClashConfig = new ClashConfig()
   @Consume('icon_emphasize') icon_emphasize: ResourceColor
   @Consume theAppVersionInfo: UpdateInfo
 
-  async aboutToAppear(): Promise<void> {
-    if (!this.uiConfig.autoCheckUpdate) {
-      await this.checkUpdate()
-    }
-    this.updateList = getCheckUpdateList(this.theAppVersionInfo)
+  @State checking: boolean = false
+  @State checkError: string = ''
+  @State releaseInfo: AppReleaseInfo = AppReleaseUpdateService.emptyInfo(AppState.versionName)
+  @State downloadStats: ReleaseDownloadStats | null = null
+  @State downloading: boolean = false
+  @State downloadPercent: number = 0
+  @State downloadedBytes: number = 0
+  @State totalBytes: number = 0
+  @State speedBytesPerSec: number = 0
+  @State downloadResult: ReleaseDownloadResult | null = null
+  @State downloadError: string = ''
+  private downloadTask: ReleaseDownloadTask | null = null
+
+  aboutToAppear(): void {
+    void this.checkUpdate(false)
   }
 
-  async checkUpdate() {
-    // 检查版本更新
+  aboutToDisappear(): void {
+    this.downloadTask?.cancel()
+    this.downloadTask = null
+  }
+
+  async checkUpdate(forceStatsRefresh: boolean = false): Promise<void> {
+    if (this.checking) return
+    this.checking = true
+    this.checkError = ''
+    const mixedPort = Number(this.clashConfig['mixed-port'] ?? 7890)
+    const statsPromise = AppReleaseUpdateService.fetchTotalDownloadStats(
+      ClashViewModel.vpnStarted,
+      mixedPort,
+      AppState.versionName,
+      forceStatsRefresh
+    )
     try {
-      const updateInfo = await getUpdateInfo()
-      hilog.info(0xFF00, "UpdatetestTag", "Update Info: %{public}s", JSON.stringify(updateInfo))
-      const theLatest = extractUpdateInfo(updateInfo)
-      if (theLatest !== null) {
-        Xb_ToastUtil.showToast({message: $r('app.string.query_success'), duration: 2000 })
-        // 查询完成
-        this.theAppVersionInfo = theLatest
-      } else {
-        hilog.info(0xFF00, "UpdatetestTag", "提取更新信息失败")
+      const info = await AppReleaseUpdateService.checkManually(
+        ClashViewModel.vpnStarted,
+        mixedPort,
+        AppState.versionName
+      )
+      this.releaseInfo = info
+      this.theAppVersionInfo = {
+        tag_name: info.latestVersion,
+        name: info.name,
+        published_at: info.publishedAt,
+        browser_download_url: info.downloadUrl,
+        body: info.body
       }
     } catch (err) {
-      // 处理错误情况
-      const infoError = `Error:${JSON.stringify(err)}`
-      hilog.info(0xFF00, "UpdatetestTag", "Info: %{public}s", infoError)
+      const reason = (err as Error).message || '检查更新失败，请确认网络或代理连接'
+      this.checkError = reason
+      hilog.warn(0xC042, 'CheckUpdate', `检查更新失败: ${reason}`)
+    } finally {
+      try {
+        const stats = await statsPromise
+        if (stats) {
+          this.downloadStats = stats
+        }
+      } catch (_) {}
+      this.checking = false
     }
+  }
+
+  private startDownload(): void {
+    if (this.downloading || !this.releaseInfo.downloadUrl) return
+    const hostContext = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined
+    if (!hostContext) return
+    this.downloading = true
+    this.downloadError = ''
+    this.downloadResult = null
+    this.downloadPercent = 0
+    this.downloadedBytes = 0
+    this.totalBytes = this.releaseInfo.assetSize
+    this.speedBytesPerSec = 0
+    const mixedPort = Number(this.clashConfig['mixed-port'] ?? 7890)
+    const task = AppReleaseUpdateService.startDownload(
+      hostContext,
+      this.releaseInfo,
+      ClashViewModel.vpnStarted,
+      mixedPort,
+      (progress: ReleaseDownloadProgress): void => {
+        this.downloadedBytes = progress.downloadedBytes
+        this.totalBytes = progress.totalBytes
+        this.speedBytesPerSec = progress.speedBytesPerSec
+        this.downloadPercent = progress.percent
+      }
+    )
+    this.downloadTask = task
+    task.promise.then((result: ReleaseDownloadResult): void => {
+      this.downloadResult = result
+      this.downloading = false
+      this.downloadTask = null
+      this.downloadPercent = 100
+      Xb_ToastUtil.showToast({
+        message: result.sha256Verified ? '下载完成，SHA-256 校验通过' : '安装包已保存到下载目录',
+        duration: 2500
+      })
+    }).catch((err: Error): void => {
+      this.downloading = false
+      this.downloadTask = null
+      this.downloadError = err.message || '下载失败，请重试'
+    })
+  }
+
+  private sharePackage(): void {
+    if (!this.downloadResult) return
+    const hostContext = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined
+    if (!hostContext) return
+    shareFileByPath(hostContext, this.downloadResult.savedPath, this.downloadResult.fileName)
   }
 
   build() {
     NavDestination() {
       TopBuilder({
-          title: $r('app.string.Check_Updates'), 
-          pathStack: this.SettingsPageInfos
-        })
-      Column({space: 10}) {
-        ForEach(this.updateList, (item: CheckUpdateListItemProp, index: number) => {
-          Column() {
-            ForEach(item.children, (itemChild: CheckUpdateListItemProp, i: number) => {
-              Column() {
-                Row({space: 12}) {
-                  // 图标
-                  if(itemChild.icons) {
-                    SymbolGlyph(itemChild.icons)
-                      .fontSize(24)
-                      .fontColor([this.icon_emphasize])
-                  }
-                  // 标题
-                  Column({space: 2}) {
-                    Text(itemChild.title)
+        title: $r('app.string.Check_Updates'),
+        pathStack: this.SettingsPageInfos
+      })
+      List({ space: 12 }) {
+        // 1. 版本信息与检查状态卡片
+        ListItem() {
+          Column({ space: 10 }) {
+            Row() {
+              Column({ space: 4 }) {
+                Row({ space: 8 }) {
+                  Text(this.releaseInfo.latestVersion
+                    ? (this.releaseInfo.isNewer ? '发现新版本' : '已是最新版本')
+                    : (this.checking ? '正在检查更新…' : '等待检查'))
+                    .fontSize(18)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor($r('sys.color.font_primary'))
+                  if (this.releaseInfo.latestVersion) {
+                    Text(this.releaseInfo.latestVersion)
+                      .fontSize(12)
                       .fontWeight(FontWeight.Medium)
-                      .fontSize(16)
-                    if(itemChild.subtitle && item.title != 'Version') {
-                      Text(itemChild.subtitle)
-                        .fontWeight(FontWeight.Normal)
-                        .fontSize(14)
-                    }
-                  }.layoutWeight(1)
-                  .constraintSize({minHeight: 49})
-                  .justifyContent(FlexAlign.Center)
-                  .alignItems(HorizontalAlign.Start)
-                  Blank()
-                  if(item.title === 'Version') {
-                    Text(itemChild.subtitle)
-                      .fontWeight(FontWeight.Normal)
-                      .fontSize(14)
-                  } else {
-                    SymbolGlyph($r('sys.symbol.chevron_right'))
-                      .fontSize(24)
-                      .fontColor([icon_primary])
+                      .fontColor(Color.White)
+                      .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                      .borderRadius(9)
+                      .backgroundColor(this.releaseInfo.isNewer ? this.icon_emphasize : '#20A464')
                   }
-                }.width('100%')
-                .padding({left: 12, right: 12, top: 5, bottom: 5})
-                .justifyContent(FlexAlign.Start)
-                //分割线
-                if(!isEnd(item.children!.length,i))
-                  Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
+                }
+                Text(`当前安装版本：v${AppState.versionName}` +
+                  (this.releaseInfo.publishedAt ? ` · 发布于 ${this.releaseInfo.publishedAt.split('T')[0]}` : ''))
+                  .fontSize(13)
+                  .fontColor($r('sys.color.font_secondary'))
+                if (this.downloadStats && this.downloadStats.displayText.length > 0) {
+                  Text(
+                    `全版本累计下载：${this.downloadStats.displayText} 次` +
+                    (this.downloadStats.latestReleaseDownloads > 0
+                      ? ` · 本版 ${formatDownloadCount(this.downloadStats.latestReleaseDownloads)} 次`
+                      : '')
+                  )
+                    .fontSize(12)
+                    .fontColor(this.icon_emphasize)
+                }
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+
+              Button({ type: ButtonType.Circle }) {
+                if (this.checking) {
+                  LoadingProgress().width(18).height(18).color(this.icon_emphasize)
+                } else {
+                  SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+                    .fontSize(20)
+                    .fontColor([this.icon_emphasize])
+                }
+              }
+              .width(36)
+              .height(36)
+              .backgroundColor($r('sys.color.comp_background_tertiary'))
+              .enabled(!this.checking && !this.downloading)
+              .onClick(() => {
+                void this.checkUpdate(true)
+              })
+            }
+            .width('100%')
+
+            if (this.checkError.length > 0) {
+              Text(this.checkError)
+                .fontSize(13)
+                .fontColor('#E84040')
+                .width('100%')
+            }
+
+            if (this.releaseInfo.assetName.length > 0) {
+              Row() {
+                Text(this.releaseInfo.assetName)
+                  .fontSize(12)
+                  .fontColor($r('sys.color.font_secondary'))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
+                if (this.releaseInfo.assetSize > 0) {
+                  Text(formatByteSize(this.releaseInfo.assetSize))
+                    .fontSize(12)
+                    .fontColor(this.icon_emphasize)
+                    .margin({ left: 8 })
+                }
               }
               .width('100%')
-                   .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
-              .onClick(() => {
-                if(index === 1) {
-                  // 前往下载网页
-                  hilog.info(0xFF00, "checkUpdateTest", "前往下载网页")
-                  Xb_GoToWeb('https://github.com/ykandbl/ClashBox-Enhanced/releases')
-                } else if(index === 3) {
-                  // 忽略本次更新
-                  Xb_ToastUtil.showToast({
-                    message: $r('app.string.developing'),
-                    duration: 2000
-                  })
-                } else if(index === 2) {
-                  // 前往下载
-                  if (this.theAppVersionInfo.browser_download_url === '') {
-                    Xb_ToastUtil.showToast({
-                      message: $r('app.string.no_link'),
-                      duration: 2000
-                    })
-                  } else {
-                    Xb_GoToWeb(this.theAppVersionInfo.browser_download_url)
-                  }
-
-                }
-              })
-            })
+              .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+              .borderRadius(10)
+              .backgroundColor($r('app.color.settings_container_background'))
+            }
           }
           .width('100%')
+          .padding(16)
+        }
+        .backgroundColor($r('app.color.container_background'))
+        .borderRadius(BORDER_RADIUS_20)
+
+        // 2. 应用内一键下载与操作卡片
+        if (this.releaseInfo.latestVersion.length > 0) {
+          ListItem() {
+            Column({ space: 10 }) {
+              Text('鸿蒙侧载安装包需使用个人签名工具签名后安装；支持在应用内直接下载到系统「下载」目录并自动校验 SHA-256。')
+                .fontSize(13)
+                .lineHeight(19)
+                .fontColor($r('sys.color.font_secondary'))
+                .width('100%')
+
+              if (this.downloading) {
+                Column({ space: 6 }) {
+                  Progress({ value: this.downloadPercent, total: 100, type: ProgressType.Linear })
+                    .width('100%')
+                    .color(this.icon_emphasize)
+                  Row() {
+                    Text(`${formatByteSize(this.downloadedBytes)} / ${formatByteSize(this.totalBytes)}`)
+                      .fontSize(12)
+                      .fontColor($r('sys.color.font_secondary'))
+                    Blank()
+                    Text(`${formatDownloadSpeed(this.speedBytesPerSec)} · ${this.downloadPercent}%`)
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.icon_emphasize)
+                  }
+                  .width('100%')
+                  Button('取消下载')
+                    .width('100%')
+                    .fontColor('#E84040')
+                    .backgroundColor($r('app.color.settings_container_background'))
+                    .onClick(() => {
+                      this.downloadTask?.cancel()
+                    })
+                }
+                .width('100%')
+              } else {
+                if (this.downloadResult) {
+                  Column({ space: 4 }) {
+                    Text(this.downloadResult.sha256Verified
+                      ? '已保存到系统「下载」目录 · SHA-256 校验通过'
+                      : '已保存到系统「下载」目录')
+                      .fontSize(13)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor('#20A464')
+                      .width('100%')
+                    Text(`文件：Download/org.xbgroup.clashboxLTS/${this.downloadResult.fileName}`)
+                      .fontSize(12)
+                      .fontColor($r('sys.color.font_secondary'))
+                      .width('100%')
+                  }
+                  .width('100%')
+                  .padding(10)
+                  .borderRadius(12)
+                  .backgroundColor('#1420A464')
+
+                  Row({ space: 10 }) {
+                    Button('分享 / 发送去签名')
+                      .layoutWeight(1)
+                      .fontColor(Color.White)
+                      .backgroundColor(this.icon_emphasize)
+                      .onClick(() => this.sharePackage())
+                    Button('重新下载')
+                      .fontColor($r('sys.color.font_primary'))
+                      .backgroundColor($r('app.color.settings_container_background'))
+                      .onClick(() => this.startDownload())
+                  }
+                  .width('100%')
+                } else {
+                  if (this.downloadError.length > 0) {
+                    Text(this.downloadError)
+                      .fontSize(13)
+                      .fontColor('#E84040')
+                      .width('100%')
+                  }
+                  if (this.releaseInfo.downloadUrl.length > 0) {
+                    Button(this.releaseInfo.assetSize > 0
+                      ? `一键下载未签名 HAP（${formatByteSize(this.releaseInfo.assetSize)}）`
+                      : '一键下载未签名 HAP')
+                      .width('100%')
+                      .fontColor(Color.White)
+                      .backgroundColor(this.icon_emphasize)
+                      .onClick(() => this.startDownload())
+                  }
+                }
+
+                Row({ space: 10 }) {
+                  Button('打开 Release 网页')
+                    .layoutWeight(1)
+                    .fontColor(this.icon_emphasize)
+                    .backgroundColor($r('app.color.settings_container_background'))
+                    .onClick(() => {
+                      Xb_GoToWeb(this.releaseInfo.releaseUrl || APP_RELEASES_URL)
+                    })
+                  if (this.releaseInfo.isNewer) {
+                    Button('忽略此版本')
+                      .fontColor($r('sys.color.font_secondary'))
+                      .backgroundColor($r('app.color.settings_container_background'))
+                      .onClick(async () => {
+                        await AppReleaseUpdateService.ignoreVersion(this.releaseInfo.latestVersion)
+                        Xb_ToastUtil.showToast({
+                          message: `已忽略 ${this.releaseInfo.latestVersion} 弹窗提醒`,
+                          duration: 2000
+                        })
+                      })
+                  }
+                }
+                .width('100%')
+              }
+            }
+            .width('100%')
+            .padding(16)
+          }
           .backgroundColor($r('app.color.container_background'))
           .borderRadius(BORDER_RADIUS_20)
-        })
-        // 提示
-        Text() {
-          Span('所有自维护更新均发布于 ')
-          Span('GitHub Releases')
-            .fontColor(this.icon_emphasize)
-            .onClick(() => {
-              Xb_GoToWeb('https://github.com/ykandbl/ClashBox-Enhanced/releases')
-            })
-          Span('（https://github.com/ykandbl/ClashBox-Enhanced）。')
         }
-          .fontWeight(FontWeight.Normal)
-          .fontSize(15)
+
+        // 3. Release 完整更新内容卡片
+        if ((this.releaseInfo.formattedBody || this.releaseInfo.body).length > 0) {
+          ListItem() {
+            Column({ space: 8 }) {
+              Text(`Release 更新说明 · ${this.releaseInfo.name || this.releaseInfo.latestVersion}`)
+                .fontSize(16)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('sys.color.font_primary'))
+                .width('100%')
+              Text(this.releaseInfo.formattedBody || this.releaseInfo.body)
+                .fontSize(13.5)
+                .lineHeight(21)
+                .fontColor($r('sys.color.font_primary'))
+                .width('100%')
+                .copyOption(CopyOptions.LocalDevice)
+            }
+            .width('100%')
+            .padding(16)
+          }
+          .backgroundColor($r('app.color.container_background'))
+          .borderRadius(BORDER_RADIUS_20)
+        }
+
+        ListItem() {
+          Text() {
+            Span('所有自维护更新均发布于 ')
+            Span('GitHub Releases')
+              .fontColor(this.icon_emphasize)
+              .onClick(() => {
+                Xb_GoToWeb(APP_RELEASES_URL)
+              })
+            Span('（https://github.com/ykandbl/ClashBox-Enhanced）。')
+          }
+          .fontSize(13)
+          .fontColor($r('sys.color.font_secondary'))
+          .padding({ left: 8, right: 8, bottom: 24 })
+        }
       }
       .width('100%')
+      .layoutWeight(1)
       .padding({ left: PageMargin(this.widthBp, this.heightBp), right: PageMargin(this.widthBp, this.heightBp) })
     }
     .width('100%')

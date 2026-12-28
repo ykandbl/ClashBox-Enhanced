@@ -81,6 +81,10 @@ export struct UpdateLog {
 export const UpdateLogData: TCItemProp[] = [
   // 名称：版本号+时间
   {
+    title: '2.2.1 2026.12.28',
+    content: '* 新增「设置 → 关于 → 检查更新」页面，可直接查看新版本更新说明\n* 支持应用内一键下载新版未签名安装包到系统「下载」目录，下载完成后自动校验文件，并可一键分享去签名\n* 「关于」与「检查更新」页新增全版本累计下载量显示'
+  },
+  {
     title: '2.2.0 2026.12.26',
     content: '* 升级 Mihomo 内核至 v1.19.36（ohos.r45）：新增 NaiveProxy 出站/入站与 UoT、Sudoku v2 支持；修复双栈 Socket 下 IPv4 流量漏匹配 UID/PROCESS-NAME 规则、DoH 连接清理、h2mux padding 及 Trojan WS / SS 分享链接解析问题\n* 更新内置 MetaCubeX Geo 数据库（GeoIP.dat、GeoSite.dat、geoip.metadb、ASN.mmdb）至 2026-12-26 最新版，包体同时瘦身约 5 MB\n* 优化海外应用冷启动速度（如 ChatGPT 加载模型与发送按钮）：运行时代理侧 DNS 优先走隧道内 1.1.1.1 UDP（保留 DoH 兜底）以消除双重 TLS 握手延迟，默认开启 tcp-concurrent\n* 优化主页卡片布局与 IPPure 体验：补齐默认主页 2×2 对称排版并自动迁移旧默认布局（消除右下角空缺），增加孤立小卡片自动通栏兜底；修复主页上下滑动反复触发 IPPure 转圈重测的 Bug\n* 代理页新增节点搜索栏：支持按节点名称或协议类型实时筛选（支持空格多关键词），同时适配标签页与列表两种分组视图并显示实时匹配计数\n* 升级「运行诊断」页面：新增一键复制脱敏诊断摘要、底层物理网卡与注入 DNS 实时显示、TUN / Fake-IP / DNS 自检告警，以及一键海外平台连通性体检\n* 增强网络防呆保护与四语种文案清理：自动过滤 IPv4/IPv6 TUN DNS 自环与回环地址，检测 TUN 与 fake-ip-range 冲突；修复脱敏正则键名替换异常；清理残留旧账号文案并新增一键回归检查脚本'
   },

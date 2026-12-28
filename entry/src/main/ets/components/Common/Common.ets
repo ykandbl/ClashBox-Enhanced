@@ -22,7 +22,19 @@ import { photoAccessHelper } from "@kit.MediaLibraryKit"
 import { fileIo as fs } from "@kit.CoreFileKit"
 import { formatQuotaBytes } from "../../common/utils/QuotaFormatUtil"
 import { CoreReleaseInfo } from "../../common/utils/CoreUpdateService"
-import { AppReleaseInfo } from "../../common/utils/AppReleaseUpdateService"
+import AppReleaseUpdateService, {
+  AppReleaseInfo,
+  ReleaseDownloadProgress,
+  ReleaseDownloadResult,
+  ReleaseDownloadTask
+} from "../../common/utils/AppReleaseUpdateService"
+import {
+  formatByteSize,
+  formatDownloadSpeed
+} from "../../common/utils/ReleaseUpdateHelpers"
+import { shareFileByPath } from "../../common/utils/SystemShareUtil"
+import { ClashConfig } from "proxy_core"
+import ClashViewModel from "../../entryability/ClashViewModel"
 
 export const context = getContext() as common.UIAbilityContext
 // 一级图标色，黑色
@@ -491,10 +503,16 @@ export struct DisclaimerCustomDialog {
 export struct AppUpdateCustomDialog {
   @Consume('icon_emphasize') icon_emphasize: ResourceColor
   @Consume('isEnableIndexForegroundBlur') private isEnableIndexForegroundBlur: boolean
-  @State releaseInfo: AppReleaseInfo = {
-    currentVersion: '', latestVersion: '', name: '', publishedAt: '',
-    releaseUrl: '', downloadUrl: '', body: ''
-  }
+  @StorageLink('clashConfig') clashConfig: ClashConfig = new ClashConfig()
+  @State releaseInfo: AppReleaseInfo = AppReleaseUpdateService.emptyInfo()
+  @State downloading: boolean = false
+  @State downloadPercent: number = 0
+  @State downloadedBytes: number = 0
+  @State totalBytes: number = 0
+  @State speedBytesPerSec: number = 0
+  @State downloadResult: ReleaseDownloadResult | null = null
+  @State downloadError: string = ''
+  private downloadTask: ReleaseDownloadTask | null = null
   later: () => void = () => {}
   openRelease: () => void = () => {}
   controller: CustomDialogController
@@ -503,9 +521,60 @@ export struct AppUpdateCustomDialog {
     this.isEnableIndexForegroundBlur = true
   }
 
+  aboutToDisappear(): void {
+    this.downloadTask?.cancel()
+    this.downloadTask = null
+  }
+
   private close(): void {
+    this.downloadTask?.cancel()
+    this.downloadTask = null
     this.controller?.close()
     this.isEnableIndexForegroundBlur = false
+  }
+
+  private startPackageDownload(): void {
+    if (this.downloading || !this.releaseInfo.downloadUrl) return
+    const hostContext = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined
+    if (!hostContext) return
+    this.downloading = true
+    this.downloadError = ''
+    this.downloadResult = null
+    this.downloadPercent = 0
+    this.downloadedBytes = 0
+    this.totalBytes = this.releaseInfo.assetSize
+    this.speedBytesPerSec = 0
+    const mixedPort = Number(this.clashConfig['mixed-port'] ?? 7890)
+    const task = AppReleaseUpdateService.startDownload(
+      hostContext,
+      this.releaseInfo,
+      ClashViewModel.vpnStarted,
+      mixedPort,
+      (progress: ReleaseDownloadProgress): void => {
+        this.downloadedBytes = progress.downloadedBytes
+        this.totalBytes = progress.totalBytes
+        this.speedBytesPerSec = progress.speedBytesPerSec
+        this.downloadPercent = progress.percent
+      }
+    )
+    this.downloadTask = task
+    task.promise.then((result: ReleaseDownloadResult): void => {
+      this.downloadResult = result
+      this.downloading = false
+      this.downloadTask = null
+      this.downloadPercent = 100
+    }).catch((err: Error): void => {
+      this.downloading = false
+      this.downloadTask = null
+      this.downloadError = err.message || '下载失败，请重试'
+    })
+  }
+
+  private shareDownloaded(): void {
+    if (!this.downloadResult) return
+    const hostContext = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined
+    if (!hostContext) return
+    shareFileByPath(hostContext, this.downloadResult.savedPath, this.downloadResult.fileName)
   }
 
   build() {
@@ -541,6 +610,11 @@ export struct AppUpdateCustomDialog {
           .backgroundColor(this.icon_emphasize)
           .borderRadius(10)
           .padding({ left: 9, right: 9, top: 5, bottom: 5 })
+        if (this.releaseInfo.assetSize > 0) {
+          Text(formatByteSize(this.releaseInfo.assetSize))
+            .fontSize(12)
+            .fontColor($r('sys.color.font_secondary'))
+        }
       }
       .width('100%')
 
@@ -551,45 +625,122 @@ export struct AppUpdateCustomDialog {
           .width('100%')
       }
 
-      Text('Release 提供未签名 HAP，下载后请使用自己的签名工具安装。')
-        .fontSize(14)
+      Text('Release 提供未签名 HAP，下载到系统「下载」目录后请用自己的签名工具安装。')
+        .fontSize(13)
+        .fontColor($r('sys.color.font_secondary'))
         .width('100%')
 
-      if (this.releaseInfo.body.length > 0) {
+      if ((this.releaseInfo.formattedBody || this.releaseInfo.body).length > 0) {
         Scroll() {
-          Text(this.releaseInfo.body)
+          Text(this.releaseInfo.formattedBody || this.releaseInfo.body)
             .fontSize(13)
-            .fontColor($r('sys.color.font_secondary'))
+            .lineHeight(20)
+            .fontColor($r('sys.color.font_primary'))
             .width('100%')
         }
         .width('100%')
-        .constraintSize({ maxHeight: 180 })
+        .constraintSize({ maxHeight: 190 })
         .backgroundColor($r('app.color.settings_container_background'))
         .borderRadius(14)
-        .padding(10)
+        .padding(12)
       }
 
-      Row({ space: 10 }) {
-        Button('稍后提醒')
-          .fontColor($r('sys.color.font_primary'))
-          .backgroundColor($r('app.color.settings_container_background'))
-          .layoutWeight(1)
-          .onClick((): void => {
-            this.close()
-            this.later()
-          })
-        Button('查看发布页')
-          .fontColor(Color.White)
-          .backgroundColor(this.icon_emphasize)
-          .layoutWeight(1)
-          .onClick((): void => {
-            this.close()
-            this.openRelease()
-          })
+      if (this.downloading) {
+        Column({ space: 6 }) {
+          Progress({ value: this.downloadPercent, total: 100, type: ProgressType.Linear })
+            .width('100%')
+            .color(this.icon_emphasize)
+          Row() {
+            Text(`${formatByteSize(this.downloadedBytes)} / ${formatByteSize(this.totalBytes)}`)
+              .fontSize(12)
+              .fontColor($r('sys.color.font_secondary'))
+            Blank()
+            Text(`${formatDownloadSpeed(this.speedBytesPerSec)} · ${this.downloadPercent}%`)
+              .fontSize(12)
+              .fontColor(this.icon_emphasize)
+          }
+          .width('100%')
+        }
+        .width('100%')
+      } else if (this.downloadResult) {
+        Text(this.downloadResult.sha256Verified
+          ? `已保存到「下载」目录（SHA-256 校验通过）`
+          : `已保存到「下载」目录：${this.downloadResult.fileName}`)
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#20A464')
+          .width('100%')
+      } else if (this.downloadError.length > 0) {
+        Text(this.downloadError)
+          .fontSize(13)
+          .fontColor('#E84040')
+          .width('100%')
       }
-      .width('100%')
+
+      if (this.downloading) {
+        Button('取消下载')
+          .width('100%')
+          .fontColor('#E84040')
+          .backgroundColor($r('app.color.settings_container_background'))
+          .onClick((): void => {
+            this.downloadTask?.cancel()
+          })
+      } else if (this.downloadResult) {
+        Row({ space: 10 }) {
+          Button('关闭')
+            .fontColor($r('sys.color.font_primary'))
+            .backgroundColor($r('app.color.settings_container_background'))
+            .layoutWeight(1)
+            .onClick((): void => {
+              this.close()
+              this.later()
+            })
+          Button('分享去签名')
+            .fontColor(Color.White)
+            .backgroundColor(this.icon_emphasize)
+            .layoutWeight(1)
+            .onClick((): void => {
+              this.shareDownloaded()
+            })
+        }
+        .width('100%')
+      } else {
+        Column({ space: 8 }) {
+          if (this.releaseInfo.downloadUrl.length > 0) {
+            Button(this.releaseInfo.assetSize > 0
+              ? `一键下载安装包（${formatByteSize(this.releaseInfo.assetSize)}）`
+              : '一键下载安装包')
+              .width('100%')
+              .fontColor(Color.White)
+              .backgroundColor(this.icon_emphasize)
+              .onClick((): void => {
+                this.startPackageDownload()
+              })
+          }
+          Row({ space: 10 }) {
+            Button('稍后提醒')
+              .fontColor($r('sys.color.font_primary'))
+              .backgroundColor($r('app.color.settings_container_background'))
+              .layoutWeight(1)
+              .onClick((): void => {
+                this.close()
+                this.later()
+              })
+            Button('查看发布页')
+              .fontColor(this.icon_emphasize)
+              .backgroundColor($r('app.color.settings_container_background'))
+              .layoutWeight(1)
+              .onClick((): void => {
+                this.close()
+                this.openRelease()
+              })
+          }
+          .width('100%')
+        }
+        .width('100%')
+      }
     }
-    .constraintSize({ maxHeight: 520 })
+    .constraintSize({ maxHeight: 580 })
     .backgroundColor($r('app.color.container_background'))
     .padding({ left: 24, right: 24, top: 22, bottom: 18 })
     .borderRadius(32)

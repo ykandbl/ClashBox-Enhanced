@@ -738,7 +738,8 @@ export function getAboutList(): AboutListItemProp[] {
       name: '',
       children: [
         { title: $r('app.string.Application_Version'), subtitle: `${AppState.versionName}(${AppState.versionCode}) ${AppState.appProvisionType}`, sign: 0, name: 'ApplicationVersion' },
-        { title: $r('app.string.Kernel_Version'), subtitle: `${AppState.coreVersion}`, sign: 0, name: 'KernelVersion' }
+        { title: $r('app.string.Kernel_Version'), subtitle: `${AppState.coreVersion}`, sign: 0, name: 'KernelVersion' },
+        { title: $r('app.string.Check_Updates'), subtitle: '', sign: 2, name: 'CheckUpdate' }
       ]
     },
     {

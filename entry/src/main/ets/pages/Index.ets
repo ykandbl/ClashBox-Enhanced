@@ -340,10 +340,7 @@ struct Index {
   private pendingCoreUpdateInfo: CoreReleaseInfo | null = null
   private coreUpdateCheckTimer: number = 0
   private coreUpdateDialogVisible: boolean = false
-  @State private appReleaseInfo: AppReleaseInfo = {
-    currentVersion: '', latestVersion: '', name: '', publishedAt: '',
-    releaseUrl: '', downloadUrl: '', body: ''
-  }
+  @State private appReleaseInfo: AppReleaseInfo = AppReleaseUpdateService.emptyInfo()
   private pendingAppReleaseInfo: AppReleaseInfo | null = null
   private appUpdateDialogVisible: boolean = false
   // VPN 启动后先给真实客户端让出连接窗口；仅保留一个可取消的轻量

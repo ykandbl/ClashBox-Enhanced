@@ -89,3 +89,27 @@ export function configShare(context: common.UIAbilityContext, configUrl: string 
     */
 
 }
+
+/**
+ * 分享已下载的安装包文件（用于发给签名工具或另一台设备）
+ */
+export function shareFileByPath(context: common.UIAbilityContext, filePath: string, title?: string): boolean {
+  try {
+    const uri = fileUri.getUriFromPath(filePath)
+    const data = new systemShare.SharedData({
+      utd: utd.UniformDataType.FILE,
+      uri: uri,
+      title: title ?? filePath.split('/').pop() ?? 'ClashBox-Enhanced.hap'
+    })
+    const controller = new systemShare.ShareController(data)
+    controller.show(context, {
+      previewMode: systemShare.SharePreviewMode.DETAIL,
+      selectionMode: systemShare.SelectionMode.SINGLE
+    })
+    return true
+  } catch (e) {
+    const error: BusinessError = e as BusinessError
+    hilog.error(0x1000, componentName, `ERROR:#shareFileByPath: code=${error.code}, message=${error.message}`)
+    return false
+  }
+}

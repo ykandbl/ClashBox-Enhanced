@@ -1,0 +1,6 @@
+*.dat binary
+*.mmdb binary
+*.metadb binary
+*.so binary
+*.hap binary
+*.hap.gz binary

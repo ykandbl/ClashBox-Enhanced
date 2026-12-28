@@ -1,5 +1,11 @@
 # ClashBox 版本历史
 
+## 2.2.1 · 2026-12-28 · BaiLe 维护分支
+
+- 新增「设置 → 关于 → 检查更新」页面，可直接查看版本更新说明。
+- 支持在应用内一键下载未签名安装包到系统「下载」目录，下载完成后自动校验文件，并可一键分享去签名。
+- 「关于」与「检查更新」页新增全版本累计下载量显示。
+
 ## 2.2.0 · 2026-12-26 · BaiLe 维护分支
 
 - 升级 Mihomo 核心至 `v1.19.36-ohos.r45`（`d3dadabf`）：新增 NaiveProxy 出站/入站与 UoT、Sudoku v2 支持；合入上游双栈 Socket 下 IPv4 流量漏匹配 `UID/PROCESS-NAME` 规则修复（`#3497`）、DoH `httputils.CloseTransport` 统一清理、`h2mux` 未初始化 padding 修复与 Trojan WS / 旧版 SS 链接解析修复。

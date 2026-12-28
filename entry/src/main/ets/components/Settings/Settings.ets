@@ -8,7 +8,7 @@ import Appearance from "./Appearance"
 import Backup from "./Backup"
 import Notice from "./NoticeClean"
 import WipeData from "./WipeData"
-import About, { AboutCollaborators, AboutUpdateHistory, ThirdServices } from "./About"
+import About, { AboutCollaborators, AboutUpdateHistory, CheckUpdate, ThirdServices } from "./About"
 import Language from "./Language"
 import RuntimeDiagnostics from "./RuntimeDiagnostics"
 import TopBuilder from "./TopBuilder"
@@ -146,6 +146,9 @@ struct Settings {
       } else
       if (name == 'UpdateHistory') {
         AboutUpdateHistory()
+      } else
+      if (name == 'CheckUpdate') {
+        CheckUpdate()
       } else
       if (name == 'Three') {
         ThirdServices()

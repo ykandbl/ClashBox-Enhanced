@@ -27,6 +27,7 @@ function loadTsModule(relPath) {
 const safeguard = loadTsModule('entry/src/main/ets/common/utils/NetworkSafeguardUtil.ets');
 const diag = loadTsModule('entry/src/main/ets/common/utils/RuntimeDiagnosticsService.ets');
 const homeLayout = loadTsModule('entry/src/main/ets/common/utils/HomeLayoutUtil.ets');
+const releaseHelper = loadTsModule('entry/src/main/ets/common/utils/ReleaseUpdateHelpers.ets');
 
 let passed = 0;
 function test(name, fn) {
@@ -181,6 +182,91 @@ test('shouldRunIpPureRefresh skips non-forced refresh when IP is already resolve
   assert.equal(homeLayout.shouldRunIpPureRefresh(false, false), true);
   assert.equal(homeLayout.shouldRunIpPureRefresh(true, true), true);
   assert.equal(homeLayout.shouldRunIpPureRefresh(true, false), true);
+});
+
+test('selectPreferredReleaseAsset prefers .hap and extracts SHA-256 from digest or body', () => {
+  const sampleHex = 'bf2a9eed46d0369d2b3e1dd2e25e4d83788ce0dd550e467e7ef29e7e465e379f';
+  const assets = [
+    {
+      name: 'ClashBox-Enhanced-v2.2.0-unsigned.hap.gz',
+      size: 48930627,
+      digest: 'sha256:3ddd68717810e87df71078b8bcffe71e21c8a5fefc80c0363f46deccb43523a0',
+      browser_download_url: 'https://github.com/ykandbl/ClashBox-Enhanced/releases/download/v2.2.0/ClashBox-Enhanced-v2.2.0-unsigned.hap.gz'
+    },
+    {
+      name: 'ClashBox-Enhanced-v2.2.0-unsigned.hap',
+      size: 137447920,
+      browser_download_url: 'https://github.com/ykandbl/ClashBox-Enhanced/releases/download/v2.2.0/ClashBox-Enhanced-v2.2.0-unsigned.hap'
+    }
+  ];
+  const body = `## 2.2.0\n\n### 新特性\n- 修复 **主页** \`IPPure\` 问题\n\n---\n\n### 安装包说明\n未签名\n\n### SHA-256\n\`\`\`text\n${sampleHex}  ClashBox-Enhanced-v2.2.0-unsigned.hap\n\`\`\``;
+  const chosen = releaseHelper.selectPreferredReleaseAsset(assets, body);
+  assert.equal(chosen.name, 'ClashBox-Enhanced-v2.2.0-unsigned.hap');
+  assert.equal(chosen.size, 137447920);
+  assert.equal(chosen.sha256, sampleHex);
+
+  const formatted = releaseHelper.formatReleaseBodyForDisplay(body);
+  assert.ok(formatted.includes('【新特性】'));
+  assert.ok(formatted.includes('• 修复 主页 IPPure 问题'));
+  assert.ok(!formatted.includes('SHA-256'));
+  assert.ok(!formatted.includes('安装包说明'));
+});
+
+test('isNewerAppVersion compares semantic versions accurately', () => {
+  assert.equal(releaseHelper.isNewerAppVersion('v2.3.0', '2.2.0'), true);
+  assert.equal(releaseHelper.isNewerAppVersion('v2.2.1', '2.2.0'), true);
+  assert.equal(releaseHelper.isNewerAppVersion('v2.2.0', '2.2.0'), false);
+  assert.equal(releaseHelper.isNewerAppVersion('v2.1.0', '2.2.0'), false);
+});
+
+test('parseGithubReleasesAtom and parseExpandedAssetsHtml work as rate-limit-free fallback', () => {
+  const sampleHex = 'bf2a9eed46d0369d2b3e1dd2e25e4d83788ce0dd550e467e7ef29e7e465e379f';
+  const atomXml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <updated>2026-12-26T09:18:27Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/ykandbl/ClashBox-Enhanced/releases/tag/v2.2.0"/>
+    <title>ClashBox Enhanced 2.2.0</title>
+    <content type="html">&lt;h2&gt;2.2.0 · 2026-12-26&lt;/h2&gt;&lt;h3&gt;内核优化&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;升级 &lt;code&gt;mihomo&lt;/code&gt;&lt;/li&gt;&lt;/ul&gt;&lt;hr&gt;&lt;h3&gt;SHA-256&lt;/h3&gt;&lt;pre&gt;${sampleHex}  ClashBox-Enhanced-v2.2.0-unsigned.hap&lt;/pre&gt;</content>
+  </entry>
+</feed>`;
+  const parsed = releaseHelper.parseGithubReleasesAtom(atomXml);
+  assert.ok(parsed);
+  assert.equal(parsed.tagName, 'v2.2.0');
+  assert.equal(parsed.name, 'ClashBox Enhanced 2.2.0');
+  assert.equal(parsed.publishedAt, '2026-12-26T09:18:27Z');
+  const formatted = releaseHelper.formatReleaseBodyForDisplay(parsed.body);
+  assert.ok(formatted.includes('【内核优化】'));
+  assert.ok(formatted.includes('• 升级 mihomo'));
+  assert.ok(!formatted.includes('SHA-256'));
+
+  const expandedHtml = `
+    <a href="/ykandbl/ClashBox-Enhanced/releases/download/v2.2.0/ClashBox-Enhanced-v2.2.0-unsigned.hap">hap</a>
+    <span>sha256:${sampleHex}</span><span>131 MB</span>
+    <a href="/ykandbl/ClashBox-Enhanced/releases/download/v2.2.0/ClashBox-Enhanced-v2.2.0-unsigned.hap.gz">gz</a>
+    <span>46.7 MB</span>`;
+  const assets = releaseHelper.parseExpandedAssetsHtml(expandedHtml);
+  assert.equal(assets.length, 2);
+  const chosen = releaseHelper.selectPreferredReleaseAsset(assets, parsed.body);
+  assert.equal(chosen.name, 'ClashBox-Enhanced-v2.2.0-unsigned.hap');
+  assert.equal(chosen.sha256, sampleHex);
+  assert.ok(chosen.size > 130 * 1024 * 1024);
+});
+
+test('sumReleaseDownloads and parseShieldsDownloadCount compute real total release downloads', () => {
+  const stats = releaseHelper.sumReleaseDownloads([
+    { tag_name: 'v2.2.0', draft: false, assets: [{ download_count: 448 }, { download_count: 15 }] },
+    { tag_name: 'v2.1.0', draft: false, assets: [{ download_count: 552 }, { download_count: 89 }] },
+    { tag_name: 'v2.0.0', draft: false, assets: [{ download_count: 181 }] },
+    { tag_name: 'v9.9.9-draft', draft: true, assets: [{ download_count: 9999 }] }
+  ], '2.2.0');
+  assert.equal(stats.totalDownloads, 1285);
+  assert.equal(stats.latestReleaseDownloads, 463);
+  assert.equal(stats.displayText, '1,285');
+  assert.equal(stats.isApproximate, false);
+
+  assert.equal(releaseHelper.parseShieldsDownloadCount('{"label":"downloads","value":"1.3k"}'), '1.3k');
+  assert.equal(releaseHelper.parseShieldsDownloadCount('{"message":"invalid"}'), '');
 });
 
 console.log(`All ${passed} network safeguard tests passed.`);
