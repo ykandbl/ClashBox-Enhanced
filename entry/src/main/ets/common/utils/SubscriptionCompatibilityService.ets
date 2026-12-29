@@ -1,6 +1,25 @@
-import { http } from '@kit.NetworkKit'
+import { connection, http } from '@kit.NetworkKit'
 import { SubscriptionInfo } from 'proxy_core/src/main/ets/models/Common'
-import { parse } from 'yaml'
+import { parse, ParseOptions, SchemaOptions } from 'yaml'
+
+interface RelaxedYamlOptions extends ParseOptions, SchemaOptions {}
+
+const RELAXED_YAML_OPTIONS: RelaxedYamlOptions = {
+  uniqueKeys: false,
+  strict: false,
+  merge: true
+}
+
+export interface SubscriptionDownloadOptions {
+  preferredUserAgent?: string
+  useProxy?: boolean
+  mixedPort?: number
+}
+
+interface UserAgentCandidate {
+  ua: string
+  label: string
+}
 
 interface SubscriptionClashDocument {
   proxies?: Object[]
@@ -29,11 +48,12 @@ export interface CompatibleSubscriptionDownload {
   diagnostic: string
 }
 
-const COMPATIBLE_USER_AGENTS: string[] = [
-  'clash.meta/1.19.30',
-  'Clash.Meta',
-  'clash-verge/v2.4.2',
-  'v2rayN/7.0'
+const COMPATIBLE_USER_AGENTS: UserAgentCandidate[] = [
+  { ua: 'clash.meta/1.19.30', label: 'Mihomo' },
+  { ua: 'Clash.Meta', label: 'Clash.Meta' },
+  { ua: 'clash-verge/v2.4.2', label: 'Clash Verge' },
+  { ua: 'Clash', label: 'Clash' },
+  { ua: 'v2rayN/7.0', label: 'URI客户端' }
 ]
 
 /**
@@ -42,51 +62,119 @@ const COMPATIBLE_USER_AGENTS: string[] = [
  * 才能原子替换旧文件。
  */
 export class SubscriptionCompatibilityService {
-  static async download(url: string): Promise<CompatibleSubscriptionDownload> {
-    const normalizedUrl = url.trim()
+  /** 规整用户输入/粘贴/扫码的订阅链接，支持自动解包 clash://install-config?url=... */
+  static normalizeSubscriptionUrl(rawUrl: string): string {
+    const trimmed = rawUrl.trim()
+    if (!trimmed) return ''
+    if (/^clash(?:meta|box)?:\/\/install-config/i.test(trimmed)) {
+      const queryIndex = trimmed.indexOf('?')
+      if (queryIndex >= 0) {
+        const query = trimmed.slice(queryIndex + 1).split('#')[0]
+        for (const pair of query.split('&')) {
+          const eq = pair.indexOf('=')
+          const key = (eq >= 0 ? pair.slice(0, eq) : pair).trim().toLowerCase()
+          if (key === 'url' && eq >= 0) {
+            const encoded = pair.slice(eq + 1).trim()
+            try {
+              return decodeURIComponent(encoded).trim()
+            } catch (_) {
+              return encoded
+            }
+          }
+        }
+      }
+    }
+    return trimmed
+  }
+
+  /** 仅移除 flag 查询参数，保留 token 等其余参数与片段。 */
+  static stripFlagQueryParam(rawUrl: string): string {
+    const normalized = SubscriptionCompatibilityService.normalizeSubscriptionUrl(rawUrl)
+    const queryStart = normalized.indexOf('?')
+    if (queryStart < 0) return normalized
+    const fragmentStart = normalized.indexOf('#', queryStart)
+    const baseUrl = normalized.slice(0, queryStart)
+    const queryString = fragmentStart < 0
+      ? normalized.slice(queryStart + 1)
+      : normalized.slice(queryStart + 1, fragmentStart)
+    const fragment = fragmentStart < 0 ? '' : normalized.slice(fragmentStart)
+    const keptPairs = queryString
+      .split('&')
+      .filter((pair: string): boolean => {
+        if (!pair) return false
+        const eq = pair.indexOf('=')
+        const key = (eq >= 0 ? pair.slice(0, eq) : pair).trim().toLowerCase()
+        return key !== 'flag'
+      })
+    if (keptPairs.length === 0) {
+      return `${baseUrl}${fragment}`
+    }
+    return `${baseUrl}?${keptPairs.join('&')}${fragment}`
+  }
+
+  static async download(url: string, options?: SubscriptionDownloadOptions): Promise<CompatibleSubscriptionDownload> {
+    const normalizedUrl = SubscriptionCompatibilityService.normalizeSubscriptionUrl(url)
     if (!/^https?:\/\//i.test(normalizedUrl)) throw new Error('订阅地址不是有效的 HTTP(S) URL')
+    const candidates = SubscriptionCompatibilityService.buildUserAgentCandidates(options?.preferredUserAgent)
+    const proxyModes: boolean[] = options?.useProxy === true ? [false, true] : [false]
+    const mixedPort = options?.mixedPort && options.mixedPort > 0 ? options.mixedPort : 7890
     const failures: string[] = []
     let uriFallback = ''
     let metadata: SubscriptionInfo | null = null
-    for (let index = 0; index < COMPATIBLE_USER_AGENTS.length; index++) {
-      try {
-        const response = await SubscriptionCompatibilityService.request(normalizedUrl, COMPATIBLE_USER_AGENTS[index])
-        if (response.statusCode < 200 || response.statusCode >= 300) {
-          failures.push(`${SubscriptionCompatibilityService.uaLabel(index)} HTTP ${response.statusCode}`)
-          continue
-        }
-        metadata = SubscriptionCompatibilityService.readSubscriptionInfo(response.headers, response.content)
-        SubscriptionCompatibilityService.rejectErrorDocument(response.content)
-        const structure = SubscriptionCompatibilityService.inspectClashContent(response.content)
-        if (structure.valid) {
-          return {
-            content: response.content,
-            format: structure.format,
-            proxyCount: structure.proxyCount,
-            providerCount: structure.providerCount,
-            subscriptionInfo: metadata,
-            diagnostic: structure.providerCount > 0 ?
-              `${structure.format} · ${structure.providerCount}个提供者` :
-              `${structure.format} · ${structure.proxyCount}个节点`
+
+    for (const viaProxy of proxyModes) {
+      let consecutiveNetworkErrors = 0
+      for (const candidate of candidates) {
+        try {
+          const response = await SubscriptionCompatibilityService.request(
+            normalizedUrl, candidate.ua, viaProxy, mixedPort)
+          consecutiveNetworkErrors = 0
+          if (response.statusCode < 200 || response.statusCode >= 300) {
+            failures.push(`${viaProxy ? '代理/' : ''}${candidate.label} HTTP ${response.statusCode}`)
+            continue
+          }
+          metadata = SubscriptionCompatibilityService.readSubscriptionInfo(response.headers, response.content)
+          SubscriptionCompatibilityService.rejectErrorDocument(response.content)
+          const structure = SubscriptionCompatibilityService.inspectClashContent(response.content)
+          if (structure.valid) {
+            return {
+              content: response.content,
+              format: structure.format,
+              proxyCount: structure.proxyCount,
+              providerCount: structure.providerCount,
+              subscriptionInfo: metadata,
+              diagnostic: structure.providerCount > 0 ?
+                `${structure.format} · ${structure.providerCount}个提供者` :
+                `${structure.format} · ${structure.proxyCount}个节点`
+            }
+          }
+          if (!uriFallback && SubscriptionCompatibilityService.isUriSubscription(response.content)) {
+            uriFallback = response.content
+          } else {
+            failures.push(`${viaProxy ? '代理/' : ''}${candidate.label} 格式未识别`)
+          }
+        } catch (error) {
+          const errMsg = (error as Error).message || `${error}`
+          failures.push(`${viaProxy ? '代理/' : ''}${candidate.label} ${errMsg}`)
+          const isDocError = errMsg.startsWith('返回') || errMsg.startsWith('服务端错误：')
+          if (!isDocError) {
+            consecutiveNetworkErrors++
+            // 直连首轮即出现网络不可达/超时/重置且开启了 VPN 代理时，立刻切换本地代理重试，避免干等所有 UA 逐个超时。
+            if (!viaProxy && proxyModes.length > 1 && consecutiveNetworkErrors >= 1) {
+              break
+            }
           }
         }
-        if (!uriFallback && SubscriptionCompatibilityService.isUriSubscription(response.content)) {
-          uriFallback = response.content
-        } else {
-          failures.push(`${SubscriptionCompatibilityService.uaLabel(index)} 格式未识别`)
-        }
-      } catch (error) {
-        failures.push(`${SubscriptionCompatibilityService.uaLabel(index)} ${(error as Error).message}`)
       }
-    }
-    if (uriFallback) {
-      return {
-        content: uriFallback,
-        format: 'URI/base64',
-        proxyCount: 0,
-        providerCount: 0,
-        subscriptionInfo: metadata,
-        diagnostic: 'URI/base64 · 等待核心转换'
+      if (uriFallback) {
+        return {
+          content: uriFallback,
+          format: 'URI/base64',
+          proxyCount: 0,
+          providerCount: 0,
+          subscriptionInfo: metadata,
+          diagnostic: 'URI/base64 · 等待核心转换'
+        }
       }
     }
     throw new Error(`订阅兼容链全部失败：${SubscriptionCompatibilityService.compactFailures(failures)}`)
@@ -94,7 +182,9 @@ export class SubscriptionCompatibilityService {
 
   static inspectClashContent(content: string): SubscriptionStructure {
     try {
-      const config = parse(content) as SubscriptionClashDocument
+      // 许多机场模板含重复字段或 YAML 锚点合并（<<: *anchor）；yaml@2.8 默认 uniqueKeys: true 会整份拒收，
+      // 放宽 uniqueKeys/strict 可与 Mihomo Go 核心宽容行为一致，同时仍拒绝真正损坏的语法。
+      const config = parse(content, RELAXED_YAML_OPTIONS) as SubscriptionClashDocument
       if (!config || typeof config !== 'object') {
         return { valid: false, format: '', proxyCount: 0, providerCount: 0 }
       }
@@ -123,10 +213,37 @@ export class SubscriptionCompatibilityService {
       .substring(0, 300)
   }
 
-  private static async request(url: string, userAgent: string): Promise<SubscriptionResponse> {
+  private static buildUserAgentCandidates(preferredUserAgent?: string): UserAgentCandidate[] {
+    const result: UserAgentCandidate[] = []
+    const seen = new Set<string>()
+    const preferred = `${preferredUserAgent ?? ''}`.trim()
+    if (preferred.length > 0) {
+      seen.add(preferred.toLowerCase())
+      result.push({ ua: preferred, label: '自定义UA' })
+    }
+    for (const item of COMPATIBLE_USER_AGENTS) {
+      const key = item.ua.toLowerCase()
+      if (!seen.has(key)) {
+        seen.add(key)
+        result.push(item)
+      }
+    }
+    return result
+  }
+
+  private static httpProxy(mixedPort: number): connection.HttpProxy {
+    return { host: '127.0.0.1', port: mixedPort > 0 ? mixedPort : 7890, exclusionList: [] }
+  }
+
+  private static async request(
+    url: string,
+    userAgent: string,
+    useProxy: boolean = false,
+    mixedPort: number = 7890
+  ): Promise<SubscriptionResponse> {
     const request = http.createHttp()
     try {
-      const response = await request.request(url, {
+      const options: http.HttpRequestOptions = {
         method: http.RequestMethod.GET,
         header: {
           'User-Agent': userAgent,
@@ -139,7 +256,11 @@ export class SubscriptionCompatibilityService {
         usingCache: false,
         maxLimit: 100 * 1024 * 1024,
         expectDataType: http.HttpDataType.STRING
-      })
+      }
+      if (useProxy) {
+        options.usingProxy = SubscriptionCompatibilityService.httpProxy(mixedPort)
+      }
+      const response = await request.request(url, options)
       return {
         statusCode: response.responseCode,
         content: typeof response.result === 'string' ? response.result : '',
@@ -175,11 +296,12 @@ export class SubscriptionCompatibilityService {
 
   private static isUriSubscription(content: string): boolean {
     const trimmed = content.trim()
-    if (/^(?:ss|ssr|vmess|vless|trojan|hysteria2?|hy2|tuic|wireguard):\/\//im.test(trimmed)) {
+    if (/^\s*(?:ss|ssr|vmess|vless|trojan|hysteria2?|hy2|tuic|wireguard|wg|anytls|socks5?):\/\//im.test(trimmed)) {
       return true
     }
-    return trimmed.length >= 16 && trimmed.length <= 20 * 1024 * 1024 &&
-      /^[A-Za-z0-9+\/=\r\n_-]+$/.test(trimmed)
+    const compact = trimmed.replace(/\s+/g, '')
+    return compact.length >= 16 && compact.length <= 20 * 1024 * 1024 &&
+      /^[A-Za-z0-9+\/=_-]+$/.test(compact)
   }
 
   private static countProxyProviders(content: string): number {
@@ -272,13 +394,6 @@ export class SubscriptionCompatibilityService {
       if (key.toLowerCase() === expected) return headers[key]
     }
     return ''
-  }
-
-  private static uaLabel(index: number): string {
-    if (index === 0) return 'Mihomo'
-    if (index === 1) return 'Clash.Meta'
-    if (index === 2) return 'Clash Verge'
-    return 'URI客户端'
   }
 
   private static compactFailures(failures: string[]): string {

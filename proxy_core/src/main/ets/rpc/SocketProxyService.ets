@@ -95,16 +95,22 @@ export class SocketProxyService implements IClashManager {
     return result as string
   }
   async vailConfig(filepath: string){
-    // 导入配置时 VPN 扩展可能尚未创建 RPC socket。YAML 结构校验已在
-    // Profile.update 中完成，此时跳过仅依赖运行中核心的语义校验，避免把
-    // “核心未启动”误报成订阅下载失败。核心在线时仍执行完整校验。
+    // 导入配置时 VPN 扩展可能尚未创建 RPC socket，或旧版升级/异常退出残留了
+    // 未监听的 clash_go.sock。连接不到核心时降级跳过 RPC 语义校验（保留上层
+    // YAML 结构校验），避免把“核心未运行/残留 socket”误报成订阅下载失败。
     const socketPath = this.context?.filesDir + '/clash_go.sock'
     if (!socketPath || !await fileIo.access(socketPath, fs.AccessModeType.EXIST)) {
       console.warn("VailConfig skipped: VPN core is not running")
       return ""
     }
-    let result = await this.sendMessageRequest(ClashRpcType.validConfig, [filepath])
-    return result as string;
+    try {
+      let result = await this.sendMessageRequest(ClashRpcType.validConfig, [filepath], true)
+      return result as string;
+    } catch (error) {
+      const message = (error as Error)?.message ?? `${error}`
+      console.warn(`VailConfig skipped: core RPC unavailable (${message})`)
+      return ""
+    }
   }
   async convertV2RaySubscription(content: string): Promise<string> {
     const converted = await convertV2RaySubscription(content)

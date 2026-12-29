@@ -124,6 +124,56 @@ test('provider-only subscriptions count providers instead of nested fields', () 
   assert.equal(jsonProviders.providerCount, 2);
 });
 
+test('YAML subscriptions with duplicate keys or anchors are accepted like Mihomo core', async () => {
+  const duplicateKeyYaml =
+    'port: 7890\nport: 7890\ndns:\n  enable: true\n  enable: false\n' +
+    'proxies:\n  - name: dup-node\n    type: vmess\n    server: example.com\n    port: 443\n    tls: true\n    tls: true\n';
+  responseFactory = () => ({ responseCode: 200, result: duplicateKeyYaml, header: {} });
+  const result = await compatibility.download(stable);
+  assert.equal(result.format, 'Clash YAML');
+  assert.equal(result.proxyCount, 1);
+});
+
+test('download falls back to local proxy when direct request fails and VPN is active', async () => {
+  requests.length = 0;
+  responseFactory = (_url, options) => {
+    if (!options.usingProxy) {
+      throw new Error('connect timeout');
+    }
+    return { responseCode: 200, result: valid, header: {} };
+  };
+  const result = await compatibility.download(stable, {
+    preferredUserAgent: 'CustomClashUA/2.0',
+    useProxy: true,
+    mixedPort: 7899,
+  });
+  assert.equal(result.format, 'Clash YAML');
+  assert.equal(result.proxyCount, 1);
+  // First attempt direct with preferred UA, second attempt immediately switches to local proxy.
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].options.header['User-Agent'], 'CustomClashUA/2.0');
+  assert.equal(requests[0].options.usingProxy, undefined);
+  assert.equal(requests[1].options.usingProxy.host, '127.0.0.1');
+  assert.equal(requests[1].options.usingProxy.port, 7899);
+  assert.equal(requests[1].options.usingProxy.exclusionList.length, 0);
+});
+
+test('normalizeSubscriptionUrl unwraps clash://install-config and stripFlagQueryParam preserves token', () => {
+  const wrapped = 'clash://install-config?url=https%3A%2F%2Fsub.example%2Fapi%3Ftoken%3Dabc123%26flag%3Dclash';
+  assert.equal(
+    compatibility.normalizeSubscriptionUrl(wrapped),
+    'https://sub.example/api?token=abc123&flag=clash'
+  );
+  assert.equal(
+    compatibility.stripFlagQueryParam('https://sub.example/api?token=abc123&flag=clash&type=1#node'),
+    'https://sub.example/api?token=abc123&type=1#node'
+  );
+  assert.equal(
+    compatibility.stripFlagQueryParam('https://sub.example/api?flag=clash'),
+    'https://sub.example/api'
+  );
+});
+
 (async () => {
   const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'vpn-sub-regression-'));
   const handles = new Map();

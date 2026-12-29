@@ -5,7 +5,9 @@ import { fileUri } from '@kit.CoreFileKit';
 import { ProxyGroup, ProxyType, SubscriptionInfo } from './models/Common';
 import { JSON, taskpool, util } from '@kit.ArkTS';
 import { http } from '@kit.NetworkKit';
-import { parse, stringify, YAMLError } from 'yaml'
+import { parse, ParseOptions, SchemaOptions, stringify, YAMLError } from 'yaml'
+
+interface RelaxedYamlOptions extends ParseOptions, SchemaOptions {}
 
 interface SubscriptionClashConfig {
   dns?: Record<string, Object>
@@ -159,7 +161,8 @@ export function buildSmartRuntimeConfig(content: string, customRules: string[] =
   try {
     // 服务商可能依赖订阅内指定的节点 DNS。运行时仅替换分流规则，
     // DNS 配置保持订阅原样，避免第三方客户端覆写导致线路失效。
-    const config = parse(content) as SubscriptionClashConfig
+    const yamlOptions: RelaxedYamlOptions = { uniqueKeys: false, strict: false, merge: true }
+    const config = parse(content, yamlOptions) as SubscriptionClashConfig
     preserveRealProxyServerAddresses(config)
     const proxyTarget = findSmartProxyTarget(config)
     if (!proxyTarget) {
@@ -197,7 +200,8 @@ export function buildSmartRuntimeConfig(content: string, customRules: string[] =
 @Concurrent
 function parseYAMLInBackground(content: string): boolean {
   try {
-    parse(content);
+    const yamlOptions: RelaxedYamlOptions = { uniqueKeys: false, strict: false, merge: true }
+    parse(content, yamlOptions);
     return true;
   } catch (e) {
     console.error("TaskPool YAML parse error:", e);

@@ -174,16 +174,25 @@ export class ClashViewModel {
   // 添加配置 url
   async addOrUpdateProfileByUrl(data: ConfigData, id: string | null) {
     const ua = AppStorage.get<ClashConfig>("clashConfig")?.["global-ua"]
-    const normalizedUrl = data.configUrl.trim()
+    const normalizedUrl = SubscriptionCompatibilityService.normalizeSubscriptionUrl(data.configUrl)
     let profile = new Profile(ProfileType.Url, normalizedUrl)
+    let previousUrl = ''
+    let matchedDuplicate = false
     if (id) {
       const old = await this.profileRepo.query(id)
-      if (old) profile = old
+      if (old) {
+        profile = old
+        previousUrl = old.url.trim()
+      }
     } else {
       // 同一订阅链接误从“新增”入口再次保存时复用原记录，避免生成两张配置卡。
       const duplicate = (await this.profileRepo.queryAll()).find((item: Profile): boolean =>
         item.type === ProfileType.Url && item.url.trim() === normalizedUrl)
-      if (duplicate) profile = duplicate
+      if (duplicate) {
+        profile = duplicate
+        previousUrl = duplicate.url.trim()
+        matchedDuplicate = true
+      }
     }
     profile.loadContext(this.context, ua)
     profile.url = normalizedUrl
@@ -204,9 +213,14 @@ export class ClashViewModel {
       data.configAutoUpdateTimeGapTextPickerIndex
     )
     const hasLocalConfig = await profile.check()
-    if (!hasLocalConfig) {
+    const urlChanged = previousUrl.length > 0 && previousUrl !== normalizedUrl
+    const needsRepair = profile.subscriptionState === 'error' || profile.subscriptionPendingRepair
+    let contentChanged = false
+    // 首次添加、编辑更换订阅链接、旧订阅处于异常待修状态、或用户从新增入口重新导入同链接时，
+    // 都必须立即重新拉取，避免旧缓存文件存在时跳过下载继续停留在旧节点/异常状态。
+    if (!hasLocalConfig || urlChanged || needsRepair || matchedDuplicate) {
       try {
-        await this.updateCompatibleSubscription(profile)
+        contentChanged = await this.updateCompatibleSubscription(profile)
       } catch (error) {
         throw error instanceof Error ? error : new Error(`${error}`)
       }
@@ -221,6 +235,10 @@ export class ClashViewModel {
       Xb_ToastUtil.showToast({ message: "文件保存失败！" })
     }
     EventHub.sendEvent(EventKey.FetchProfile, null)
+    const appConfig = AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig()
+    if (isExists && contentChanged && this.vpnStarted && appConfig?.currentProfileId === profile.id) {
+      await this.loadConfig(false, '编辑或重导订阅热重载')
+    }
     console.info("EditConfig&UpdateConfig&ConfigSort", `文件名${profile.name} 保存结果: ${value}`)
   }
 
@@ -412,8 +430,15 @@ export class ClashViewModel {
   }
 
   private async updateCompatibleSubscription(profile: Profile): Promise<boolean> {
+    const clashConfig = AppStorage.get<ClashConfig>("clashConfig") || cardManager.getClashConfig()
+    const preferredUa = clashConfig?.["global-ua"]
+    const mixedPort = Number(clashConfig?.["mixed-port"] ?? 7890)
     const download: CompatibleSubscriptionDownload =
-      await SubscriptionCompatibilityService.download(profile.url)
+      await SubscriptionCompatibilityService.download(profile.url, {
+        preferredUserAgent: preferredUa,
+        useProxy: this.vpnStarted,
+        mixedPort: mixedPort
+      })
     let content = download.content
     let format = download.format
     let proxyCount = download.proxyCount
