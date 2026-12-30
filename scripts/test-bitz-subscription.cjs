@@ -158,6 +158,28 @@ test('download falls back to local proxy when direct request fails and VPN is ac
   assert.equal(requests[1].options.usingProxy.exclusionList.length, 0);
 });
 
+test('extractSubscriptionFromClipboardText handles clash:// deep links, bare URLs, and Chinese share messages', () => {
+  const deep = compatibility.extractSubscriptionFromClipboardText(
+    'clash://install-config?url=https%3A%2F%2Fsub.example.com%2Fapi%2Fv1%3Ftoken%3Dabc&name=%E6%B5%8B%E8%AF%95%E6%9C%BA%E5%9C%BA'
+  );
+  assert.equal(deep.url, 'https://sub.example.com/api/v1?token=abc');
+  assert.equal(deep.name, '测试机场');
+
+  const mixed = compatibility.extractSubscriptionFromClipboardText(
+    '订阅地址：https://panel.example.org/link/xyz?clash=1，请妥善保管！'
+  );
+  assert.equal(mixed.url, 'https://panel.example.org/link/xyz?clash=1');
+  assert.equal(mixed.name, 'panel.example.org');
+
+  const withHash = compatibility.extractSubscriptionFromClipboardText(
+    'https://sub.example.net/download?t=9#MyAirport'
+  );
+  assert.equal(withHash.url, 'https://sub.example.net/download?t=9#MyAirport');
+  assert.equal(withHash.name, 'MyAirport');
+
+  assert.equal(compatibility.extractSubscriptionFromClipboardText('只是一段普通文字'), null);
+});
+
 test('normalizeSubscriptionUrl unwraps clash://install-config and stripFlagQueryParam preserves token', () => {
   const wrapped = 'clash://install-config?url=https%3A%2F%2Fsub.example%2Fapi%3Ftoken%3Dabc123%26flag%3Dclash';
   assert.equal(

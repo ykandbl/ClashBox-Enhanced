@@ -28,6 +28,8 @@ const safeguard = loadTsModule('entry/src/main/ets/common/utils/NetworkSafeguard
 const diag = loadTsModule('entry/src/main/ets/common/utils/RuntimeDiagnosticsService.ets');
 const homeLayout = loadTsModule('entry/src/main/ets/common/utils/HomeLayoutUtil.ets');
 const releaseHelper = loadTsModule('entry/src/main/ets/common/utils/ReleaseUpdateHelpers.ets');
+const quickRules = loadTsModule('entry/src/main/ets/common/utils/QuickRuleHelpers.ets');
+const cardConst = loadTsModule('entry/src/main/ets/widget/model/FormCardConstant.ets');
 
 let passed = 0;
 function test(name, fn) {
@@ -300,6 +302,76 @@ test('shouldSyncBundledGeoFile skips normal cold starts and preserves user-updat
   assert.equal(safeguard.shouldSyncBundledGeoFile(true, 8595934, 2020200, 2020200, false), false);
   assert.equal(safeguard.shouldSyncBundledGeoFile(true, 8595934, 2020100, 2020200, false), true);
   assert.equal(safeguard.shouldSyncBundledGeoFile(true, 8595934, 2020100, 2020200, true), false);
+});
+
+test('filterAvailableProxyItems and pickFastestProxyItem respect latency, query, and info-node filter', () => {
+  const nodes = [
+    { name: '剩余流量：200GB', type: 'Trojan', latency: 50 },
+    { name: '🇭🇰 香港 01', type: 'Trojan', latency: -1 },
+    { name: '🇭🇰 香港 02', type: 'Trojan', latency: 185 },
+    { name: '🇭🇰 香港 03', type: 'Trojan', latency: 0 },
+    { name: '🇯🇵 日本 01', type: 'Trojan', latency: 120 },
+    { name: '🇺🇸 美国 01', type: 'Vmess', latency: 260 }
+  ];
+  assert.equal(safeguard.filterAvailableProxyItems(nodes, false).length, 6);
+  assert.deepEqual(
+    safeguard.filterAvailableProxyItems(nodes, true).map(n => n.name),
+    ['剩余流量：200GB', '🇭🇰 香港 02', '🇯🇵 日本 01', '🇺🇸 美国 01']
+  );
+  // Global fastest skips info node (50ms) and picks 日本 01 (120ms)
+  assert.equal(safeguard.pickFastestProxyItem(nodes).name, '🇯🇵 日本 01');
+  // Scoped to 香港 picks 香港 02 (185ms)
+  assert.equal(safeguard.pickFastestProxyItem(nodes, '香港').name, '🇭🇰 香港 02');
+  // Scoped to unmatched or all-timeout returns null
+  assert.equal(safeguard.pickFastestProxyItem(nodes, '德国'), null);
+});
+
+test('QuickRuleHelpers extracts targets, deduplicates upserts, parses runtime.yaml and matches domains', () => {
+  const domainTarget = quickRules.extractQuickRuleTarget('api.openai.com:443', '1.2.3.4');
+  assert.equal(domainTarget.ruleType, 'DOMAIN-SUFFIX');
+  assert.equal(domainTarget.value, 'api.openai.com');
+  assert.equal(quickRules.buildQuickRuleLine(domainTarget, 'MATCH'), 'DOMAIN-SUFFIX,api.openai.com,MATCH');
+
+  const ipv4Target = quickRules.extractQuickRuleTarget('', '8.8.8.8:443');
+  assert.equal(ipv4Target.ruleType, 'IP-CIDR');
+  assert.equal(quickRules.buildQuickRuleLine(ipv4Target, 'DIRECT'), 'IP-CIDR,8.8.8.8/32,DIRECT,no-resolve');
+
+  const ipv6Target = quickRules.extractQuickRuleTarget('[2001:4860:4860::8888]:443', '');
+  assert.equal(ipv6Target.ruleType, 'IP-CIDR6');
+  assert.equal(quickRules.buildQuickRuleLine(ipv6Target, 'REJECT'), 'IP-CIDR6,2001:4860:4860::8888/128,REJECT,no-resolve');
+
+  const added = quickRules.upsertQuickRuleInList(['DOMAIN-SUFFIX,baidu.com,DIRECT'], 'DOMAIN-SUFFIX,openai.com,MATCH');
+  assert.equal(added.replaced, false);
+  assert.equal(added.rules.length, 2);
+
+  const replaced = quickRules.upsertQuickRuleInList(added.rules, 'DOMAIN-SUFFIX,openai.com,DIRECT');
+  assert.equal(replaced.replaced, true);
+  assert.equal(replaced.rules.length, 2);
+  assert.ok(replaced.rules.includes('DOMAIN-SUFFIX,openai.com,DIRECT'));
+  assert.ok(!replaced.rules.includes('DOMAIN-SUFFIX,openai.com,MATCH'));
+
+  const sampleYaml = [
+    'port: 7890',
+    'rules:',
+    '  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve',
+    '  - DOMAIN-SUFFIX,openai.com,Proxy',
+    '  - DOMAIN-KEYWORD,ads,REJECT',
+    '  - MATCH,Proxy',
+    'dns:',
+    '  enable: true'
+  ].join('\n');
+  const parsed = quickRules.parseRuntimeRulesFromYaml(sampleYaml);
+  assert.equal(parsed.length, 4);
+  assert.equal(parsed[1].category, 'proxy');
+  assert.equal(parsed[2].category, 'reject');
+  assert.equal(quickRules.filterParsedRules(parsed, 'chat.openai.com', 'all').length, 1);
+  assert.equal(quickRules.filterParsedRules(parsed, '', 'direct').length, 1);
+  assert.equal(quickRules.filterParsedRules(parsed, '', 'reject').length, 1);
+});
+
+test('FormCardConstant BUNDLE_NAME matches AppScope/app.json5 bundleName', () => {
+  const appJson = JSON.parse(fs.readFileSync(path.join(root, 'AppScope/app.json5'), 'utf8'));
+  assert.equal(cardConst.BUNDLE_NAME, appJson.app.bundleName);
 });
 
 console.log(`All ${passed} network safeguard tests passed.`);

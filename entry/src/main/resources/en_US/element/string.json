@@ -1698,7 +1698,7 @@
     },
     {
       "name": "uncollected_all_tip",
-      "value": "All favorites have been cancelled\uD83D\uDC94"
+      "value": "All favorites have been cancelled💔"
     },
     {
       "name": "backup_restore_subtitle",
@@ -2158,11 +2158,11 @@
     },
     {
       "name": "SwitchProxyWidget1x2_desc",
-      "value": "Card Size: 1×2"
+      "value": "Toggle proxy in one tap"
     },
     {
       "name": "SwitchProxyWidget1x2_display_name",
-      "value": "Switch Card"
+      "value": "Quick Switch"
     },
     {
       "name": "SwitchProxyWidget2x2_display_name",
@@ -2174,19 +2174,19 @@
     },
     {
       "name": "CurrentNodeWidget2x2_desc",
-      "value": "Card Size: 2×2"
+      "value": "Active node, latency, and toggle"
     },
     {
       "name": "IPAddressWidget2x2_desc",
-      "value": "Card Size: 2×2"
+      "value": "Public exit region and IP address"
     },
     {
       "name": "CurrentNodeWidget2x2_display_name",
-      "value": "Current Node Card"
+      "value": "Current Node"
     },
     {
       "name": "IPAddressWidget2x2_display_name",
-      "value": "IP Address Card"
+      "value": "Exit IP"
     },
     {
       "name": "switch_proxy_title",
@@ -2707,6 +2707,14 @@
     {
       "name": "RuleTemplates",
       "value": "Custom rule templates"
+    },
+    {
+      "name": "ProxyDashboardWidget2x4_display_name",
+      "value": "Proxy Overview"
+    },
+    {
+      "name": "ProxyDashboardWidget2x4_desc",
+      "value": "Node, latency, exit IP, and uptime"
     }
   ]
 }

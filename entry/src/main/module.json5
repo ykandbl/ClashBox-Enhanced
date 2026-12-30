@@ -119,7 +119,7 @@
           }
         ],
       },
-      /*{ TODO 暂时下线卡片
+      {
         "name": "EntryFormAbility",
         "srcEntry": "./ets/entryformability/EntryFormAbility.ets",
         "label": "$string:EntryFormAbility_label",
@@ -131,7 +131,7 @@
             "resource": "$profile:form_config"
           }
         ]
-      }*/
+      }
     ],
     // 鸿蒙 7 (API 26+) 沉浸光感系统材质开关，低版本系统自动忽略
     "metadata": [

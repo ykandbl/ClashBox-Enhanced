@@ -1,10 +1,8 @@
 import { AboutListItemProp, BORDER_RADIUS_20,
-  CheckUpdateListItemProp,
   CONTENT_END_OFFSET_150,
   moreData,
   ListMoreData,
   getAboutList,
-  getCheckUpdateList,
   TCItemProp,
   FAQList,
   ThirdServicesList,
@@ -52,7 +50,6 @@ struct About {
 
   // 主题色
   @Consume('icon_emphasize') icon_emphasize: ResourceColor
-  @State EnableUpdateChenChannels: number = 0
   @State aboutList: AboutListItemProp[] = []
   // 更多页列表数组
   @Consume moreList: moreData[]
@@ -142,41 +139,6 @@ struct About {
     }
   }
 
-  // 更新渠道更改处理
-  switchUpdateChenChannels(index: number) {
-    hilog.info(0xFF00, "AboutUpdateTag", "index: %{public}d", index)
-    switch (index) {
-      case 0:
-        // Github
-        hilog.info(0xFF00, "AboutUpdateTag", "Github")
-
-      break
-      case 1:
-        // XXX
-        hilog.info(0xFF00, "AboutUpdateTag", "XXX")
-
-      break
-      case 2:
-        // XXXX
-        hilog.info(0xFF00, "AboutUpdateTag", "XXXX")
-
-      break
-
-    }
-  }
-
-  // 刷新更新渠道列表UI TODO 【用户首选项】保存选择的更新渠道 Ya@2024-12-20
-  refreshUpdateChenChannels(title: ResourceStr) {
-    // 修改关于页面更新渠道显示的subtitle
-    // 先检查是否存在children
-    const childItem = this.aboutList[4]
-    if (childItem && childItem.children) {
-      childItem.children[1].subtitle = title
-      // 使用splice来更新父组件数组
-      this.aboutList.splice(4, 1, childItem)
-    }
-  }
-
   // 刷新实验功能启用开关状态
   refreshShowExperimentalFunction(isOn: boolean) {
     const showItem = this.aboutList[1]
@@ -207,36 +169,6 @@ struct About {
     }
   }
 
-  // 刷新自动检查更新启用开关状态
-  refreshShowAutoUpdate(isOn: boolean) {
-    const showItem = this.aboutList[4]
-    if (showItem && showItem.children) {
-      showItem.children[2].isOn = isOn
-      // 使用splice来更新父组件数组
-      this.aboutList.splice(4, 1, showItem)
-    }
-  }
-
-  // 更新渠道菜单
-  @Builder
-  UpdateMenu(item: AboutListItemProp[], index: number) {
-    Menu() {
-      ForEach(item, (menuItem: AboutListItemProp, index: number) => {
-        MenuItem({
-          content: menuItem.title,
-          symbolEndIcon: this.EnableUpdateChenChannels === index ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined
-        })
-          .selected(this.EnableUpdateChenChannels === index)
-          .onChange((selected) => {
-            this.switchUpdateChenChannels(index)
-            this.EnableUpdateChenChannels = index
-            // UI刷新
-            this.refreshUpdateChenChannels(menuItem.title)
-          })
-      }, (menuItem: AboutListItemProp) => JSON.stringify(menuItem))
-    }
-  }
-
   aboutToAppear(): void {
     this.aboutList = getAboutList()
     // 音效
@@ -245,8 +177,6 @@ struct About {
     this.refreshShowExperimentalFunction(this.uiConfig.isShowExperimentalFunction)
     // 加载时初始化内核版本显示
     this.refreshShowKernelVersion(this.appConfig.clashCore)
-    // 加载时初始化自动检查更新开关状态
-    this.refreshShowAutoUpdate(this.uiConfig.autoCheckUpdate)
     hilog.info(0xFF00, "AboutClickTag", "高级功能: %{public}s", this.uiConfig.enabledADvanced)
     if (this.uiConfig.enabledADvanced === false && this.aboutList.length === 6) {
       this.aboutList = removeItemsByIndex(this.aboutList, [1])
@@ -341,7 +271,6 @@ struct About {
                           .fontColor([icon_primary])
                           .margin({left: 7})
                       }.margin({right: 20})
-                       .bindMenu(this.UpdateMenu(itemChild.children, index))
                     }.width('100%')
                     // 分割线
                     if(!isEnd(item.children!.length,i))
@@ -982,6 +911,8 @@ export struct CheckUpdate {
   @State checkError: string = ''
   @State releaseInfo: AppReleaseInfo = AppReleaseUpdateService.emptyInfo(AppState.versionName)
   @State downloadStats: ReleaseDownloadStats | null = null
+  @State autoCheckEnabled: boolean = true
+  @State ignoredVersion: string = ''
   @State downloading: boolean = false
   @State downloadPercent: number = 0
   @State downloadedBytes: number = 0
@@ -992,7 +923,13 @@ export struct CheckUpdate {
   private downloadTask: ReleaseDownloadTask | null = null
 
   aboutToAppear(): void {
+    void this.loadUpdatePrefs()
     void this.checkUpdate(false)
+  }
+
+  private async loadUpdatePrefs(): Promise<void> {
+    this.autoCheckEnabled = await AppReleaseUpdateService.isAutoCheckEnabled()
+    this.ignoredVersion = await AppReleaseUpdateService.getIgnoredVersion()
   }
 
   aboutToDisappear(): void {
@@ -1188,6 +1125,34 @@ export struct CheckUpdate {
         .backgroundColor($r('app.color.container_background'))
         .borderRadius(BORDER_RADIUS_20)
 
+        // 1.5 自动检查更新开关
+        ListItem() {
+          Row({ space: 12 }) {
+            Column({ space: 3 }) {
+              Text('启动代理后自动检查更新')
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('sys.color.font_primary'))
+              Text('关闭后不再自动弹窗提醒，可随时在本页手动检查')
+                .fontSize(12)
+                .fontColor($r('sys.color.font_secondary'))
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Toggle({ type: ToggleType.Switch, isOn: this.autoCheckEnabled })
+              .selectedColor(this.icon_emphasize)
+              .onChange((isOn: boolean) => {
+                this.autoCheckEnabled = isOn
+                void AppReleaseUpdateService.setAutoCheckEnabled(isOn)
+              })
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+        }
+        .backgroundColor($r('app.color.container_background'))
+        .borderRadius(BORDER_RADIUS_20)
+
         // 2. 应用内一键下载与操作卡片
         if (this.releaseInfo.latestVersion.length > 0) {
           ListItem() {
@@ -1282,16 +1247,31 @@ export struct CheckUpdate {
                       Xb_GoToWeb(this.releaseInfo.releaseUrl || APP_RELEASES_URL)
                     })
                   if (this.releaseInfo.isNewer) {
-                    Button('忽略此版本')
-                      .fontColor($r('sys.color.font_secondary'))
-                      .backgroundColor($r('app.color.settings_container_background'))
-                      .onClick(async () => {
-                        await AppReleaseUpdateService.ignoreVersion(this.releaseInfo.latestVersion)
-                        Xb_ToastUtil.showToast({
-                          message: `已忽略 ${this.releaseInfo.latestVersion} 弹窗提醒`,
-                          duration: 2000
+                    if (this.ignoredVersion === this.releaseInfo.latestVersion) {
+                      Button('恢复提醒')
+                        .fontColor(this.icon_emphasize)
+                        .backgroundColor($r('app.color.settings_container_background'))
+                        .onClick(async () => {
+                          await AppReleaseUpdateService.clearIgnoredVersion()
+                          this.ignoredVersion = ''
+                          Xb_ToastUtil.showToast({
+                            message: `已恢复 ${this.releaseInfo.latestVersion} 更新提醒`,
+                            duration: 2000
+                          })
                         })
-                      })
+                    } else {
+                      Button('跳过此版本')
+                        .fontColor($r('sys.color.font_secondary'))
+                        .backgroundColor($r('app.color.settings_container_background'))
+                        .onClick(async () => {
+                          await AppReleaseUpdateService.ignoreVersion(this.releaseInfo.latestVersion)
+                          this.ignoredVersion = this.releaseInfo.latestVersion
+                          Xb_ToastUtil.showToast({
+                            message: `已跳过 ${this.releaseInfo.latestVersion}，后续不再弹窗提醒`,
+                            duration: 2000
+                          })
+                        })
+                    }
                   }
                 }
                 .width('100%')

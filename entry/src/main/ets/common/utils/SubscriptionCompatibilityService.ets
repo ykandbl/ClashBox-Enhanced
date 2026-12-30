@@ -48,6 +48,11 @@ export interface CompatibleSubscriptionDownload {
   diagnostic: string
 }
 
+export interface ExtractedClipboardSubscription {
+  url: string
+  name: string
+}
+
 const COMPATIBLE_USER_AGENTS: UserAgentCandidate[] = [
   { ua: 'clash.meta/1.19.30', label: 'Mihomo' },
   { ua: 'Clash.Meta', label: 'Clash.Meta' },
@@ -85,6 +90,67 @@ export class SubscriptionCompatibilityService {
       }
     }
     return trimmed
+  }
+
+  /**
+   * 从剪贴板文本中提取订阅链接（支持 clash://install-config?...、裸 http(s) 链接，
+   * 以及夹杂中文说明的机场复制文案），并尝试提取配置名称。
+   */
+  static extractSubscriptionFromClipboardText(rawText: string): ExtractedClipboardSubscription | null {
+    const text = `${rawText ?? ''}`.trim()
+    if (!text) return null
+
+    // 1. 优先匹配 clash:// / clashmeta:// / clashbox:// 深链
+    const clashSchemeMatch = text.match(/clash(?:meta|box)?:\/\/[^\s<>"'，。；！？）】》]+/i)
+    if (clashSchemeMatch && clashSchemeMatch[0]) {
+      const deepLink = clashSchemeMatch[0].replace(/[.,;:!?)\]】》"'，。]+$/, '')
+      const extractedUrl = SubscriptionCompatibilityService.normalizeSubscriptionUrl(deepLink)
+      if (/^https?:\/\/\S+/i.test(extractedUrl)) {
+        let name = ''
+        const qIndex = deepLink.indexOf('?')
+        if (qIndex >= 0) {
+          const query = deepLink.slice(qIndex + 1).split('#')[0]
+          for (const pair of query.split('&')) {
+            const eq = pair.indexOf('=')
+            const key = (eq >= 0 ? pair.slice(0, eq) : pair).trim().toLowerCase()
+            if (key === 'name' && eq >= 0) {
+              try {
+                name = decodeURIComponent(pair.slice(eq + 1)).trim()
+              } catch (_) {
+                name = pair.slice(eq + 1).trim()
+              }
+              break
+            }
+          }
+        }
+        return { url: extractedUrl, name }
+      }
+    }
+
+    // 2. 匹配文本中的第一条 http(s) 订阅链接
+    const httpMatch = text.match(/https?:\/\/[^\s<>"'，。；！？）】》]+/i)
+    if (!httpMatch || !httpMatch[0]) return null
+    const cleaned = httpMatch[0].replace(/[.,;:!?)\]】》"'，。]+$/, '')
+    if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(cleaned)) return null
+
+    // 从 URL 片段 #名称 或主机名推导默认配置名
+    let suggestedName = ''
+    const hashIndex = cleaned.indexOf('#')
+    if (hashIndex >= 0 && hashIndex + 1 < cleaned.length) {
+      const rawHash = cleaned.slice(hashIndex + 1).trim()
+      try {
+        suggestedName = decodeURIComponent(rawHash).trim()
+      } catch (_) {
+        suggestedName = rawHash
+      }
+    }
+    if (!suggestedName) {
+      const hostMatch = cleaned.match(/^https?:\/\/([^/:?#]+)/i)
+      if (hostMatch && hostMatch[1]) {
+        suggestedName = hostMatch[1]
+      }
+    }
+    return { url: cleaned, name: suggestedName }
   }
 
   /** 仅移除 flag 查询参数，保留 token 等其余参数与片段。 */

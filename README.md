@@ -12,7 +12,7 @@
 
 ## 中文
 
-基于 [ClashBox](https://github.com/xiaobaigroup/ClashBox) 的 HarmonyOS 自维护分支，从上游 `1.7.4` 分叉继续维护，当前版本 `2.3.0`，支持 HarmonyOS 5.0.5 (API 17) 及以上系统（已适配 HarmonyOS 7 / API 26）。
+基于 [ClashBox](https://github.com/xiaobaigroup/ClashBox) 的 HarmonyOS 自维护分支，从上游 `1.7.4` 分叉继续维护，当前版本 `2.4.0`，支持 HarmonyOS 5.0.5 (API 17) 及以上系统（已适配 HarmonyOS 7 / API 26）。
 
 > Release 里提供的是**未签名 HAP**，下载后需要用自己的 HarmonyOS 签名证书重新签名才能安装。
 
@@ -30,8 +30,8 @@
 
 前往 [Releases](https://github.com/ykandbl/ClashBox-Enhanced/releases/latest) 下载：
 
-- `ClashBox-Enhanced-v2.3.0-unsigned.hap`：未签名安装包，下载后直接签名安装。
-- `ClashBox-Enhanced-v2.3.0-unsigned.hap.gz`：同款包的 gzip 压缩版（体积更小），先 `gunzip` 解压再签名安装。
+- `ClashBox-Enhanced-v2.4.0-unsigned.hap`：未签名安装包，下载后直接签名安装。
+- `ClashBox-Enhanced-v2.4.0-unsigned.hap.gz`：同款包的 gzip 压缩版（体积更小），先 `gunzip` 解压再签名安装。
 
 ### 从源码构建
 
@@ -66,7 +66,7 @@ node scripts/test-network-safeguards.cjs
 
 ## English
 
-A self-maintained fork of [ClashBox](https://github.com/xiaobaigroup/ClashBox) for HarmonyOS, branched from upstream `1.7.4`. Current release is `2.3.0`, supporting HarmonyOS 5.0.5 (API 17) through HarmonyOS 7 (API 26).
+A self-maintained fork of [ClashBox](https://github.com/xiaobaigroup/ClashBox) for HarmonyOS, branched from upstream `1.7.4`. Current release is `2.4.0`, supporting HarmonyOS 5.0.5 (API 17) through HarmonyOS 7 (API 26).
 
 > Releases ship **unsigned HAP** files. Sign them with your own HarmonyOS signing credentials before installing.
 
@@ -84,8 +84,8 @@ See [RELEASE_HISTORY.md](RELEASE_HISTORY.md) for the full changelog.
 
 Grab the latest build from [GitHub Releases](https://github.com/ykandbl/ClashBox-Enhanced/releases/latest):
 
-- `ClashBox-Enhanced-v2.3.0-unsigned.hap` — unsigned HAP, ready to sign and install.
-- `ClashBox-Enhanced-v2.3.0-unsigned.hap.gz` — gzip-compressed copy of the same HAP (`gunzip` before signing).
+- `ClashBox-Enhanced-v2.4.0-unsigned.hap` — unsigned HAP, ready to sign and install.
+- `ClashBox-Enhanced-v2.4.0-unsigned.hap.gz` — gzip-compressed copy of the same HAP (`gunzip` before signing).
 
 ### Build from source
 

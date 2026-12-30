@@ -74,11 +74,11 @@
       }
     },
     {
-      "name": "diversion",
-      "pageSourceFile": "src/main/ets/components/More/Diversion.ets",
-      "buildFunction": "DiversionBuilder",
+      "name": "active_rules",
+      "pageSourceFile": "src/main/ets/components/More/ActiveRules.ets",
+      "buildFunction": "ActiveRulesBuilder",
       "data": {
-        "description": "分流规则页面"
+        "description": "当前生效分流规则查看与搜索页面"
       }
     },
     {

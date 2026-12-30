@@ -15,7 +15,7 @@
 
 export const ENTRY_ABILITY = 'EntryAbility';
 
-export const BUNDLE_NAME = 'org.xbgroup.clashbox'
+export const BUNDLE_NAME = 'org.xbgroup.clashboxLTS'
 
 /** @description 卡片拉起方式 */
 export enum FormCarAction {
@@ -25,7 +25,8 @@ export enum FormCarAction {
 
 /** @description 卡片名 */
 export enum FormCardName {
-  SwitchProxyCard_1X2 = 'SwitchProxyCard1x2',
+  ProxyDashboardCard_2X4 = 'ProxyDashboardWidget2x4',
+  CurrentNodeCard_2X2 = 'CurrentNodeWidget2x2',
 }
 
 /** @description 卡片代理状态枚举 */

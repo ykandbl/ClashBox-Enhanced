@@ -21,7 +21,7 @@ interface SubscriptionProxy {
   server?: string
 }
 
-const SMART_DIRECT_RULES: string[] = [
+const SMART_PRIVATE_DIRECT_RULES: string[] = [
   "IP-CIDR,0.0.0.0/8,DIRECT,no-resolve",
   "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
   "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
@@ -33,7 +33,10 @@ const SMART_DIRECT_RULES: string[] = [
   "IP-CIDR6,::1/128,DIRECT,no-resolve",
   "IP-CIDR6,fc00::/7,DIRECT,no-resolve",
   "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
-  "IP-CIDR6,ff00::/8,DIRECT,no-resolve",
+  "IP-CIDR6,ff00::/8,DIRECT,no-resolve"
+]
+
+const SMART_CN_DIRECT_RULES: string[] = [
   "GEOSITE,CN,DIRECT",
   "GEOIP,CN,DIRECT,no-resolve"
 ]
@@ -184,7 +187,9 @@ export function buildSmartRuntimeConfig(content: string, customRules: string[] =
       // 在写入 runtime.yaml 时解析它，模板即可跨不同订阅复用。
       extraRules.push(value.replace(/,MATCH\s*$/i, `,${proxyTarget}`))
     })
-    config.rules = [...SMART_DIRECT_RULES, ...extraRules, `MATCH,${proxyTarget}`]
+    // 局域网/回环始终优先直连；用户自定义规则高于 CN 默认直连与兜底代理，
+    // 确保手动把国内域名设走代理或把海外域名设直连/拦截都能立刻生效。
+    config.rules = [...SMART_PRIVATE_DIRECT_RULES, ...extraRules, ...SMART_CN_DIRECT_RULES, `MATCH,${proxyTarget}`]
     console.info(`SmartRoute runtime template ready, proxyTargetLength=${proxyTarget.length}`)
     return stringify(config)
   } catch (_) {

@@ -163,10 +163,12 @@ export class ClashViewModel {
     updatedAt: 0
   }
   static promptAction: PromptAction
-  async init(context: Context, promptAction: PromptAction) {
+  async init(context: Context, promptAction?: PromptAction) {
     AppState.globalUA =  "clash.meta/1.19.5"
     this.context = context
-    ClashViewModel.promptAction = promptAction
+    if (promptAction) {
+      ClashViewModel.promptAction = promptAction
+    }
     await this.profileRepo.init(context)
     // 配置表此刻已经可以安全读取。GeoIP 文件准备、核心握手和 VPN 状态恢复
     // 都不应阻塞配置页首屏。
@@ -174,6 +176,14 @@ export class ClashViewModel {
     AppStorage.set('profileRepoReady', true)
     this.socketProxy.init(context, ClashViewModel.promptAction)
     await this.initGeoIp()
+  }
+
+  bindPromptAction(promptAction?: PromptAction): void {
+    if (!promptAction) return
+    ClashViewModel.promptAction = promptAction
+    if (this.context) {
+      this.socketProxy.init(this.context, promptAction)
+    }
   }
   // 添加配置 url
   async addOrUpdateProfileByUrl(data: ConfigData, id: string | null) {

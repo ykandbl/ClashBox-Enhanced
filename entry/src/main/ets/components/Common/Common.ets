@@ -15,7 +15,7 @@ import { KeyValueData } from "../More/Overwrite/EditArrayConfig"
 import { Provider } from "proxy_core"
 import { common } from "@kit.AbilityKit"
 import { convertToSwitchNub1 } from "../../common/utils/DataUnitConvertUtils"
-import { Xb_ColorUtils, Xb_ImageUtils } from "xb_components"
+import { Xb_ColorUtils, Xb_ImageUtils, Xb_ToastUtil } from "xb_components"
 import { Core } from "@ohos/hypium"
 import { image } from "@kit.ImageKit"
 import { photoAccessHelper } from "@kit.MediaLibraryKit"
@@ -736,6 +736,23 @@ export struct AppUpdateCustomDialog {
               })
           }
           .width('100%')
+          if (this.releaseInfo.latestVersion.length > 0) {
+            Button('跳过此版本（不再提醒）')
+              .width('100%')
+              .height(36)
+              .fontSize(13)
+              .fontColor($r('sys.color.font_secondary'))
+              .backgroundColor(Color.Transparent)
+              .onClick(async (): Promise<void> => {
+                await AppReleaseUpdateService.ignoreVersion(this.releaseInfo.latestVersion)
+                Xb_ToastUtil.showToast({
+                  message: `已跳过 ${this.releaseInfo.latestVersion}，后续不再弹窗提醒`,
+                  duration: 2000
+                })
+                this.close()
+                this.later()
+              })
+          }
         }
         .width('100%')
       }

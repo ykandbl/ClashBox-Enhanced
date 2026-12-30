@@ -15,6 +15,12 @@ import { NeedClearMoreStack, PageMargin } from "../../common/breakpoint/BreakPoi
 import { bundleManager } from '@kit.AbilityKit'
 import { Xb_Copy } from "xb_components/src/main/ets/utils/ClipBoardUtil"
 import { Xb_ToastUtil } from "xb_components"
+import {
+  extractQuickRuleTarget,
+  QuickRuleAction,
+  quickRuleActionLabel
+} from "../../common/utils/QuickRuleHelpers"
+import { RuleTemplateService } from "../../common/utils/RuleTemplateService"
 
 
 export function  getRequestText(metadata: Metadata ) {
@@ -240,11 +246,46 @@ struct Connect {
   @Consume('isEnableIndexForegroundBlur') isEnableIndexForegroundBlur: boolean
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
   @StorageLink('appConfig') appConfig: AppConfig = new AppConfig()
+  @StorageLink('ruleTemplateRevision') ruleTemplateRevision: number = 0
   // 一级图标色，黑色
   @State icon_primary: ResourceColor = $r('sys.color.icon_primary')
   @Consume needSearch: boolean
   @Consume @Watch('ConnectList') isSearching: boolean
   @Consume @Watch('searchConnect') searchText: string
+
+  private applyQuickRule(item: ConnectionInfo, action: QuickRuleAction): void {
+    const target = extractQuickRuleTarget(item.metadata.host, item.metadata.destinationIP)
+    if (!target) {
+      Xb_ToastUtil.showToast({ message: '未识别到可用的域名或 IP', duration: 1800 })
+      return
+    }
+    const result = RuleTemplateService.addQuickRule(target, action)
+    this.ruleTemplateRevision += 1
+    void ClashViewModel.loadConfig(true, 'QuickRuleFromConnect')
+    Xb_ToastUtil.showToast({
+      message: `${result.replaced ? '已更新' : '已添加'}：${target.display} → ${quickRuleActionLabel(action)}`,
+      duration: 2000
+    })
+  }
+
+  @Builder
+  QuickRuleMenu(item: ConnectionInfo) {
+    Menu() {
+      MenuItem({ content: '设为直连（DIRECT）' })
+        .onClick(() => this.applyQuickRule(item, 'DIRECT'))
+      MenuItem({ content: '设为代理（当前策略组）' })
+        .onClick(() => this.applyQuickRule(item, 'MATCH'))
+      MenuItem({ content: '设为拦截（REJECT）' })
+        .onClick(() => this.applyQuickRule(item, 'REJECT'))
+      MenuItem({ content: '复制连接详情' })
+        .onClick(() => {
+          const target = getConnectionTargetText(item.metadata)
+          const summary = `${getRequestText(item.metadata)} | ${getConnectionRouteText(item)} | ${(item.chains ?? []).join(' -> ')}`
+          Xb_Copy(summary)
+          Xb_ToastUtil.showToast({ message: `已复制：${target}`, duration: 1500 })
+        })
+    }
+  }
 
   async aboutToAppear(): Promise<void> {
     this.connectListData.empty()
@@ -607,19 +648,31 @@ struct Connect {
                       .layoutWeight(1)
 
                       Blank()
-                      Button({ type: ButtonType.Circle, stateEffect: true }) {
-                        SymbolGlyph($r('sys.symbol.nosign'))
-                          .fontSize(24)
-                          .fontColor([this.icon_primary])
+                      Row({ space: 6 }) {
+                        Button({ type: ButtonType.Circle, stateEffect: true }) {
+                          SymbolGlyph($r('sys.symbol.dot_grid_2x2'))
+                            .fontSize(18)
+                            .fontColor([this.icon_primary])
+                        }
+                        .width(36)
+                        .height(36)
+                        .backgroundColor($r('app.color.settings_container_background'))
+                        .bindMenu(this.QuickRuleMenu(item))
+
+                        Button({ type: ButtonType.Circle, stateEffect: true }) {
+                          SymbolGlyph($r('sys.symbol.nosign'))
+                            .fontSize(22)
+                            .fontColor([this.icon_primary])
+                        }
+                        .width(36)
+                        .height(36)
+                        .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
+                        .backgroundColor($r('app.color.settings_container_background'))
+                        .onClick(() => {
+                          this.connectListData.notifyDataDelete(index)
+                          ClashViewModel.closeConnection(item.id)
+                        })
                       }
-                      .width(40)
-                      .height(40)
-                      .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
-                      .backgroundColor($r('app.color.settings_container_background'))
-                      .onClick(() => {
-                        this.connectListData.notifyDataDelete(index)
-                        ClashViewModel.closeConnection(item.id)
-                      })
                     }
                     .width('100%')
                     .padding(12)

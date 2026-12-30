@@ -32,7 +32,9 @@ import { isImmersiveMaterialActive } from '../common/utils/ImmersiveMaterialUtil
 import { NodeDelayResult } from '../common/utils/NodeDelayRunner'
 import {
   extractQuickRegionFilters,
+  filterAvailableProxyItems,
   filterProxyItemsByQuery,
+  pickFastestProxyItem,
   RegionFilterChip
 } from '../common/utils/NetworkSafeguardUtil'
 
@@ -84,6 +86,7 @@ struct ProxyPage {
   // 节点搜索栏状态
   @State isSearchExpanded: boolean = false
   @State proxySearchKeyword: string = ''
+  @State onlyAvailableNodes: boolean = false
   // 半模态页
   @State isShowProxyBindSheet: boolean = false
   @Consume isSmallSquareScreen: boolean
@@ -156,6 +159,7 @@ struct ProxyPage {
               this.isSearchExpanded = !this.isSearchExpanded
               if (!this.isSearchExpanded) {
                 this.proxySearchKeyword = ''
+                this.onlyAvailableNodes = false
               }
             },
             // 一键取消所有收藏按钮
@@ -232,9 +236,33 @@ struct ProxyPage {
                 .borderRadius(21)
                 .backgroundColor($r('app.color.container_background'))
 
-                if (this.currentGroupRegionChips().length > 0) {
-                  Scroll() {
-                    Row({ space: 6 }) {
+                Scroll() {
+                  Row({ space: 6 }) {
+                    // 一键选最快节点（遵循当前搜索/地区筛选）
+                    Text('⚡ 选最快')
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.icon_emphasize)
+                      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                      .borderRadius(14)
+                      .backgroundColor($r('sys.color.comp_background_tertiary'))
+                      .onClick(() => {
+                        void this.selectFastestInCurrentGroup()
+                      })
+
+                    // 仅看可用节点开关（隐藏超时与未测速节点）
+                    Text(this.onlyAvailableNodes ? `仅看可用 ${this.currentGroupAvailableCount()}` : '仅看可用')
+                      .fontSize(12)
+                      .fontWeight(this.onlyAvailableNodes ? FontWeight.Medium : FontWeight.Normal)
+                      .fontColor(this.onlyAvailableNodes ? Color.White : $r('sys.color.font_secondary'))
+                      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                      .borderRadius(14)
+                      .backgroundColor(this.onlyAvailableNodes ? '#20A464' : $r('app.color.container_background'))
+                      .onClick(() => {
+                        this.onlyAvailableNodes = !this.onlyAvailableNodes
+                      })
+
+                    if (this.currentGroupRegionChips().length > 0) {
                       Text('全部')
                         .fontSize(12)
                         .fontWeight(this.proxySearchKeyword.trim().length === 0 ? FontWeight.Medium : FontWeight.Normal)
@@ -266,12 +294,12 @@ struct ProxyPage {
                           })
                       }, (chip: RegionFilterChip) => `${chip.label}_${chip.count}`)
                     }
-                    .padding({ right: 4 })
                   }
-                  .scrollable(ScrollDirection.Horizontal)
-                  .scrollBar(BarState.Off)
-                  .width('100%')
+                  .padding({ right: 4 })
                 }
+                .scrollable(ScrollDirection.Horizontal)
+                .scrollBar(BarState.Off)
+                .width('100%')
               }
               .width('100%')
               .padding({
@@ -321,6 +349,7 @@ struct ProxyPage {
                         disabled: group.type !== ProxyType.Selector,
                         selectedProxy: this.getSelectedProxyName(group),
                         searchKeyword: this.proxySearchKeyword,
+                        onlyAvailable: this.onlyAvailableNodes,
                         OnProxyChange: (item) => {
                           return this.changeProxy(group.name, item)
                         }
@@ -381,7 +410,10 @@ struct ProxyPage {
                 // 标签分组页 End
                 // 列表分组页 Start
                 else if (this.appConfig.proxyGroupType === ProxyGroupType.List) {
-                  ProxyArrangement({ searchKeyword: this.proxySearchKeyword })
+                  ProxyArrangement({
+                    searchKeyword: this.proxySearchKeyword,
+                    onlyAvailable: this.onlyAvailableNodes
+                  })
                     .padding({ bottom: !this.uiConfig.isBlurr ? 20 : 50 })
                 }
               }.width('100%')
@@ -565,11 +597,57 @@ struct ProxyPage {
       `测速中 ${this.compactExperienceProgress()}，点击停止` : '一键延迟测速')
   }
 
+  private lookupNodeDelay = (name: string): number => {
+    const result = ClashViewModel.delayMap.get(name)
+    if (!result) return 0
+    if (result.status === 'ok' && result.delay > 0) return result.delay
+    if (result.status === 'timeout' || result.status === 'error') return -1
+    return 0
+  }
+
   private currentGroupMatchBadge(): string {
     const group = this.proxyGroups.getData(this.currentProxyIndex)
     const items = (group?.proxies as ProxyItem[] | undefined) ?? []
-    const matched = filterProxyItemsByQuery(items, this.proxySearchKeyword).length
+    const queried = filterProxyItemsByQuery(items, this.proxySearchKeyword)
+    const matched = filterAvailableProxyItems(queried, this.onlyAvailableNodes, this.lookupNodeDelay).length
     return `${matched}/${items.length}`
+  }
+
+  private currentGroupAvailableCount(): number {
+    const group = this.proxyGroups.getData(this.currentProxyIndex)
+    const items = (group?.proxies as ProxyItem[] | undefined) ?? []
+    const queried = filterProxyItemsByQuery(items, this.proxySearchKeyword)
+    return filterAvailableProxyItems(queried, true, this.lookupNodeDelay).length
+  }
+
+  private async selectFastestInCurrentGroup(): Promise<void> {
+    const group = this.proxyGroups.getData(this.currentProxyIndex)
+    if (!group || !this.currentProfile) {
+      Xb_ToastUtil.showToast({ message: '当前分组尚未加载完成', duration: 2000 })
+      return
+    }
+    if (group.type !== ProxyType.Selector) {
+      Xb_ToastUtil.showToast({ message: '当前分组为自动策略组，无需手动选节点', duration: 2000 })
+      return
+    }
+    const items = (group.proxies as ProxyItem[] | undefined) ?? []
+    const fastest = pickFastestProxyItem(items, this.proxySearchKeyword, this.lookupNodeDelay)
+    if (!fastest) {
+      Xb_ToastUtil.showToast({ message: '暂无可用延迟数据，请先点右下角一键测速', duration: 2200 })
+      return
+    }
+    const fastestDelay = this.lookupNodeDelay(fastest.name) || fastest.latency
+    const switched = await this.changeProxy(group.name, fastest)
+    if (switched) {
+      this.appConfig.currentProxyName = fastest.name
+      this.appConfig.currentProxyItem = fastest
+      Xb_ToastUtil.showToast({
+        message: `已切换至最快节点：${fastest.name}（${fastestDelay}ms）`,
+        duration: 2200
+      })
+    } else {
+      Xb_ToastUtil.showToast({ message: '切换最快节点失败，请重试', duration: 2000 })
+    }
   }
 
   private currentGroupRegionChips(): RegionFilterChip[] {
@@ -751,8 +829,13 @@ struct ProxyPage {
     if (this.currentProfile) {
       const switched = await ClashViewModel.changeProxy(this.currentProfile, group, item.name)
       if (!switched) return false
-      // 首选项持久化存储 -> 供卡片使用
+      // 首选项持久化存储并实时同步到桌面卡片
       cardManager.setSelectedProxyNode(this.currentProfile, group, item.name)
+      cardManager.pushCartCurrentProxyName(item.name)
+      const knownDelay = this.lookupNodeDelay(item.name)
+      if (knownDelay > 0) {
+        cardManager.pushCartDelay(knownDelay)
+      }
       return true
     }
     return false

@@ -15,7 +15,6 @@ import Resources from '../components/More/Resources';
 import RequestPage from '../components/More/Request';
 import Connect from '../components/More/Connect';
 import Overwrite from '../components/More/Overwrite/Overwrite';
-import Diversion from '../components/More/Diversion';
 import Settings from '../components/Settings/Settings';
 import Basic from '../components/More/Overwrite/Basic';
 import DNS from '../components/More/Overwrite/DNS';

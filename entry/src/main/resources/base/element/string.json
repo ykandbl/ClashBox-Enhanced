@@ -1710,7 +1710,7 @@
     },
     {
       "name": "uncollected_all_tip",
-      "value": "已取消所有收藏\uD83D\uDC94"
+      "value": "已取消所有收藏💔"
     },
     {
       "name": "backup_restore_subtitle",
@@ -2170,11 +2170,11 @@
     },
     {
       "name": "SwitchProxyWidget1x2_display_name",
-      "value": "开关卡片"
+      "value": "快捷开关"
     },
     {
       "name": "SwitchProxyWidget1x2_desc",
-      "value": "卡片大小: 1×2"
+      "value": "一键启停代理"
     },
     {
       "name": "SwitchProxyWidget2x2_display_name",
@@ -2186,19 +2186,19 @@
     },
     {
       "name": "CurrentNodeWidget2x2_desc",
-      "value": "当前节点卡片"
+      "value": "查看当前节点、延迟并一键启停"
     },
     {
       "name": "CurrentNodeWidget2x2_display_name",
-      "value": "当前节点卡片"
+      "value": "当前节点"
     },
     {
       "name": "IPAddressWidget2x2_desc",
-      "value": "卡片大小: 2×2"
+      "value": "查看公网出口归属地与 IP 地址"
     },
     {
       "name": "IPAddressWidget2x2_display_name",
-      "value": "IP地址卡片"
+      "value": "出口 IP"
     },
     {
       "name": "click",
@@ -2707,6 +2707,14 @@
     {
       "name": "RuleTemplates",
       "value": "自定义规则模板"
+    },
+    {
+      "name": "ProxyDashboardWidget2x4_display_name",
+      "value": "代理总览"
+    },
+    {
+      "name": "ProxyDashboardWidget2x4_desc",
+      "value": "节点、延迟、出口 IP 与时长一览"
     }
   ]
 }

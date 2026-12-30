@@ -386,8 +386,8 @@ export const ListMoreData = (): moreData[] => {
     new moreData($r('sys.symbol.list_bullet'), 'request', $r('app.string.Request'), '', 0, false),
     new moreData($r('sys.symbol.swap'), 'connect', $r('app.string.Connect'), '', 0, false),
     new moreData($r('sys.symbol.pencil_line'), 'overwrite', $r('app.string.Overwrite'), '', 0, false),
+    new moreData($r('sys.symbol.list_bullet'), 'active_rules', '分流规则', '查看与搜索当前生效的路由规则', 0, false),
     new moreData($r('sys.symbol.bolt_filled_on_circle'), 'access_control', $r('app.string.access_control'), '', 0, false),
-    // new moreData($r('sys.symbol.navigation'), 'diversion', $r('app.string.Diversion_Strategy'), '', 5, false),
     new moreData($r('sys.symbol.clean_fill'), 'QueryIP', $r('app.string.query_ip_region'), $r('app.string.query_ip_region_Subtitle'), 0, false),
   ]
   return result

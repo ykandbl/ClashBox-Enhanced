@@ -319,9 +319,11 @@ export default class EntryAbility extends UIAbility {
         Xb_Global.WidthBp = widthBp
         data.on('windowSizeChange', this.onWindowSizeChange)
 
-        // 卡片初始化过就无须再次初始化
+        // 卡片初始化过就无须再次初始化，但需要补绑主窗口 PromptAction 防止后续提示调用异常
         if (!this.clashCoreInitialized) {
           await ClashViewModel.init(this.context, this.uiContext.getPromptAction()!)
+        } else {
+          ClashViewModel.bindPromptAction(this.uiContext.getPromptAction())
         }
 
         // 卡片初始化过就无须再次初始化
@@ -589,22 +591,22 @@ export default class EntryAbility extends UIAbility {
         const formId = obj['formId'] as string
         // 持久化卡片Id
         cardManager.addCardId(formId)
-        // 触发卡片更新事件
+        // 立即向新卡片同步当前代理与节点状态
+        const proxyNodeInfo = cardManager.getSelectedProxyNode()
+        cardManager.pushCardSnapshot(formId, ClashViewModel.vpnStarted, proxyNodeInfo?.p ?? '')
         return new Params()
       })
 
       // 卡片切换代理
       this.callee.on('cardChangeProxy', (indata: rpc.MessageSequence) => {
-        // TODO 卡片开启服务后打开UI会显示 is not callable
-        // TODO 后台卡片不走流
         cardManager.pushCartLoading(true)
         hilog.info(0x0000, 'EntryAbility', 'cardChangeProxy');
         const obj = JSON.parse(indata.readString()) as object
         const proxyActionType = obj['proxyActionType'] as ProxyActionType
 
-        this.CardClashCoreEvent(proxyActionType)
+        void this.CardClashCoreEvent(proxyActionType)
 
-        return null
+        return new Params()
       })
 
       // 刷新节点状态
@@ -612,7 +614,7 @@ export default class EntryAbility extends UIAbility {
         clearTimeout(this.cardDelayTimer)
 
         const proxyNodeInfo = cardManager.getSelectedProxyNode()
-        this.refreshState(proxyNodeInfo?.p ?? '')
+        void this.refreshState(proxyNodeInfo?.p ?? '')
 
         return new Params()
       })
@@ -792,62 +794,68 @@ export default class EntryAbility extends UIAbility {
   /** @description 卡片Clash核心触发事件 */
   private async CardClashCoreEvent(proxyActionType: ProxyActionType): Promise<void> {
     hilog.info(0x0000, 'EntryAbility', '%{public}s', 'CardClashCoreEvent');
-    // 初始化核心
-    if (!this.clashCoreInitialized) {
-      await ClashViewModel.init(this.context, this.uiContext?.getPromptAction()!)
-      await this.ClashCoreInit()
-      this.cardCoreInitialized = true
-    }
-
-    const flag = await ClashViewModel.vpnConfigIsLoad()
-    if (!flag) {
-      cardManager.pushCartProxyMode(false, '核心配置未加载成功,请重新启动')
-      return
-    }
-
-    const proxyNodeInfo = cardManager.getSelectedProxyNode()
-    hilog.info(0x0000, 'EntryAbility', '%{public}s', JSON.stringify(proxyNodeInfo))
-
-    // 启动/停止代理
-    if (proxyNodeInfo?.profile) {
-      ClashViewModel.changeProxy(proxyNodeInfo.profile, proxyNodeInfo.g, proxyNodeInfo.p)
-
-      console.log('卡片 - 启动/停止代理', proxyActionType)
-
-      if (proxyActionType === ProxyActionType.START) {
-        await ClashViewModel.StartVpn()
-        setTimeout(() => {
-          this.refreshState(proxyNodeInfo?.p ?? '')
-        }, 500)
-      } else {
-        await ClashViewModel.StopVpn()
-        clearTimeout(this.cardDelayTimer)
+    try {
+      // 初始化核心
+      if (!this.clashCoreInitialized) {
+        await ClashViewModel.init(this.context, this.uiContext?.getPromptAction())
+        await this.ClashCoreInit()
+        this.cardCoreInitialized = true
       }
-      // if (this.uiConfig.isVibrate) {
-      customVibrator.vibratorTriggerOfHapticClockTimer()
-      // }
-    } else {
-      cardManager.pushCartProxyMode(false, '请先选中一个节点')
-      return
+
+      const flag = await ClashViewModel.vpnConfigIsLoad()
+      if (!flag) {
+        cardManager.pushCartProxyMode(false, '核心配置未加载，请先打开应用')
+        return
+      }
+
+      const proxyNodeInfo = cardManager.getSelectedProxyNode()
+      hilog.info(0x0000, 'EntryAbility', '%{public}s', JSON.stringify(proxyNodeInfo))
+
+      // 启动/停止代理
+      if (proxyNodeInfo?.profile) {
+        ClashViewModel.changeProxy(proxyNodeInfo.profile, proxyNodeInfo.g, proxyNodeInfo.p)
+        cardManager.pushCartCurrentProxyName(proxyNodeInfo.p ?? '')
+
+        if (proxyActionType === ProxyActionType.START) {
+          await ClashViewModel.StartVpn()
+          cardManager.pushCartProxyMode(ClashViewModel.vpnStarted)
+          clearTimeout(this.cardDelayTimer)
+          this.cardDelayTimer = setTimeout(() => {
+            void this.refreshState(proxyNodeInfo?.p ?? '')
+          }, 800)
+        } else {
+          await ClashViewModel.StopVpn()
+          clearTimeout(this.cardDelayTimer)
+          cardManager.pushCartProxyMode(false)
+        }
+        customVibrator.vibratorTriggerOfHapticClockTimer()
+      } else {
+        cardManager.pushCartProxyMode(ClashViewModel.vpnStarted, '请先在应用内选择节点')
+      }
+    } catch (error) {
+      const msg = (error as Error)?.message || '切换失败'
+      hilog.error(0x0000, 'EntryAbility', 'CardClashCoreEvent failed: %{public}s', msg)
+      cardManager.pushCartProxyMode(ClashViewModel.vpnStarted, '操作失败，请打开应用重试')
     }
   }
 
-  async refreshState(proxyName: string) {
-    // 刷新IP地址
-    const remoteIp = await ClashViewModel.checkIpInfo()
-    cardManager.pushCartProxyIpInfo(remoteIp);
-
-    // 首次获取延迟
-    const delay = await ClashViewModel.testDelay(proxyName)
-    hilog.info(0x0000, 'EntryAbility', '延迟：%{public}d ms', delay)
-    cardManager.pushCartDelay(delay)
-
-    this.cardDelayTimer = setInterval(async () => {
-      // 卡片主动刷新节点延迟
+  async refreshState(proxyName: string): Promise<void> {
+    try {
+      // 刷新IP地址
+      const remoteIp = await ClashViewModel.checkIpInfo()
+      cardManager.pushCartProxyIpInfo(remoteIp)
+    } catch (error) {
+      hilog.warn(0x0000, 'EntryAbility', '卡片刷新IP失败: %{public}s', (error as Error)?.message ?? '')
+      cardManager.pushCartLoading(false)
+    }
+    if (!proxyName) return
+    try {
       const delay = await ClashViewModel.testDelay(proxyName)
-      hilog.info(0x0000, 'EntryAbility', '延迟：%{public}d ms', delay)
+      hilog.info(0x0000, 'EntryAbility', '卡片刷新延迟：%{public}d ms', delay)
       cardManager.pushCartDelay(delay)
-    }, 800)
+    } catch (error) {
+      hilog.warn(0x0000, 'EntryAbility', '卡片刷新延迟失败: %{public}s', (error as Error)?.message ?? '')
+    }
   }
 
   /**

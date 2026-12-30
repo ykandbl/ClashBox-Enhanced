@@ -1,5 +1,16 @@
 import { Context } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
+import {
+  buildQuickRuleLine,
+  QuickRuleAction,
+  QuickRuleTarget,
+  upsertQuickRuleInList
+} from './QuickRuleHelpers'
+
+export interface QuickRuleApplyResult {
+  rule: string
+  replaced: boolean
+}
 
 export interface RuleTemplate {
   id: string
@@ -105,6 +116,42 @@ export class RuleTemplateManager {
     const index: number = this.templates.findIndex((item: RuleTemplate): boolean => item.id === id && !item.builtIn)
     if (index < 0) return false
     this.templates.splice(index, 1); this.persist(); return true
+  }
+
+  /**
+   * 从连接/请求页一键添加或更新域名/IP 快捷分流规则，并自动启用“快捷分流规则”模板。
+   */
+  addQuickRule(target: QuickRuleTarget, action: QuickRuleAction): QuickRuleApplyResult {
+    const QUICK_ID = 'custom-quick-rules'
+    const newRule = buildQuickRuleLine(target, action)
+    const existingIndex = this.templates.findIndex((item: RuleTemplate): boolean => item.id === QUICK_ID)
+    if (existingIndex >= 0) {
+      const existing = this.templates[existingIndex]
+      const upserted = upsertQuickRuleInList(existing.rules, newRule)
+      this.templates[existingIndex] = {
+        id: existing.id,
+        name: existing.name,
+        description: existing.description,
+        enabled: true,
+        rules: upserted.rules,
+        builtIn: false,
+        updatedAt: Date.now()
+      }
+      this.persist()
+      return { rule: upserted.rule, replaced: upserted.replaced }
+    }
+    const created: RuleTemplate = {
+      id: QUICK_ID,
+      name: '快捷分流规则',
+      description: '从连接或请求页一键添加的域名/IP 规则',
+      enabled: true,
+      rules: [newRule],
+      builtIn: false,
+      updatedAt: Date.now()
+    }
+    this.templates.unshift(created)
+    this.persist()
+    return { rule: newRule, replaced: false }
   }
 
   exportJson(): string { return JSON.stringify({ version: 1, templates: this.list() }, null, 2) }

@@ -42,6 +42,7 @@ import { fileUri, fileIo as fs, picker } from '@kit.CoreFileKit'
 import { ShareData, Xb_GetResourceString,
   Xb_PreferenceUtil,
   Xb_Share, Xb_TabBarVertical, Xb_ToastUtil } from 'xb_components'
+import { Xb_Copy } from 'xb_components/src/main/ets/utils/ClipBoardUtil'
 import { QRCodeDialog } from '../components/Configuration/QRCodeComponent'
 import { isImmersiveMaterialActive } from '../common/utils/ImmersiveMaterialUtil'
 import { JSON } from '@kit.ArkTS'
@@ -527,6 +528,15 @@ struct ConfigurationPage {
           content: $r('app.string.update_subscription'), callback: () => { this.updateConfig(this.currentTouchConfigData.configId) }
         } as LongPressContextMenuItem] : []),
       ...(this.currentTouchConfigData.sourceType === ProfileType.Url ? [
+        { symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.doc_text_on_doc_text'))
+          .fontSize(TAB_CONTENT_TITLE_SYMBOL_FONT_SIZE).fontColor([$r('sys.color.font_primary')]),
+          content: '复制订阅链接', callback: () => {
+            if (this.currentTouchConfigData.configUrl) {
+              Xb_Copy(this.currentTouchConfigData.configUrl)
+              Xb_ToastUtil.showToast({ message: '已复制订阅链接', duration: 1500 })
+            }
+          }
+        } as LongPressContextMenuItem,
         { symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.share'))
         .fontSize(TAB_CONTENT_TITLE_SYMBOL_FONT_SIZE).fontColor([$r('sys.color.font_primary')]),
         content: $r('app.string.share'), callback: () => { this.shareConfigUrl() }

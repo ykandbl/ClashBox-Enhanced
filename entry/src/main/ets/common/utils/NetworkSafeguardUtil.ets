@@ -344,3 +344,65 @@ export function shouldSyncBundledGeoFile(
   }
   return false
 }
+
+export interface LatencyProxyItem extends SearchableProxyItem {
+  latency?: number
+}
+
+const INFO_NODE_NAME_REGEX = /(剩余|流量|过期|到期|官网|地址|重置|套餐|通知|群组|频道|订阅|expire|traffic|reset)/i
+
+export function resolveEffectiveLatency(
+  item: LatencyProxyItem,
+  delayLookup?: (name: string) => number
+): number {
+  if (delayLookup && item.name) {
+    const lookedUp = Number(delayLookup(item.name))
+    if (Number.isFinite(lookedUp) && lookedUp !== 0) {
+      return lookedUp
+    }
+  }
+  const fallback = Number(item.latency ?? 0)
+  return Number.isFinite(fallback) ? fallback : 0
+}
+
+/**
+ * Filter out timed-out (latency <= 0) or untested nodes when "仅看可用" is enabled.
+ */
+export function filterAvailableProxyItems<T extends LatencyProxyItem>(
+  items: T[],
+  onlyAvailable: boolean,
+  delayLookup?: (name: string) => number
+): T[] {
+  if (!onlyAvailable) return items
+  return items.filter((item: T): boolean => {
+    const latency = resolveEffectiveLatency(item, delayLookup)
+    return Number.isFinite(latency) && latency > 0
+  })
+}
+
+/**
+ * Pick the lowest-latency reachable node from the given list (respecting any active
+ * search/region query and ignoring airport info/traffic placeholder entries).
+ */
+export function pickFastestProxyItem<T extends LatencyProxyItem>(
+  items: T[],
+  query: string = '',
+  delayLookup?: (name: string) => number
+): T | null {
+  if (!Array.isArray(items) || items.length === 0) return null
+  const candidates = filterProxyItemsByQuery(items, query)
+  let best: T | null = null
+  let bestLatency = Number.MAX_SAFE_INTEGER
+  for (let i = 0; i < candidates.length; i++) {
+    const item = candidates[i]
+    const latency = resolveEffectiveLatency(item, delayLookup)
+    if (!Number.isFinite(latency) || latency <= 0) continue
+    const name = `${item.name ?? ''}`
+    if (INFO_NODE_NAME_REGEX.test(name)) continue
+    if (latency < bestLatency) {
+      bestLatency = latency
+      best = item
+    }
+  }
+  return best
+}

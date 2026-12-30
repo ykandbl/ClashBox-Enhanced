@@ -33,6 +33,7 @@ struct ProxyArrangement {
   @StorageLink ('isLandscapePhone') private isLandscapePhone: boolean = false
   @StorageLink('favoriteProxys') favoriteProxys: Map<string, string> = new Map<string, string>([])
   @Prop searchKeyword: string = ''
+  @Prop onlyAvailable: boolean = false
 
   private  proxyScroller: ListScroller = new ListScroller()
 
@@ -52,6 +53,7 @@ struct ProxyArrangement {
               disabled: group.type !== ProxyType.Selector,
               selectedProxy: this.getCurrentProxyName(group),
               searchKeyword: this.searchKeyword,
+              onlyAvailable: this.onlyAvailable,
               OnProxyChange: (item) => {
                 return this.changeProxy(group.name, item)
               }

@@ -32,6 +32,7 @@ const LAST_SUCCESSFUL_CHECK_KEY: string = 'app_update_last_successful_check'
 const LAST_PROMPT_TAG_KEY: string = 'app_update_last_prompt_tag'
 const LAST_PROMPT_AT_KEY: string = 'app_update_last_prompt_at'
 const IGNORED_TAG_KEY: string = 'app_update_ignored_tag'
+const AUTO_CHECK_ENABLED_KEY: string = 'app_update_auto_check_enabled'
 const DOWNLOAD_STATS_CACHE_KEY: string = 'app_release_download_stats_cache'
 const DOWNLOAD_STATS_AT_KEY: string = 'app_release_download_stats_at'
 const CHECK_INTERVAL_MS: number = 24 * 60 * 60 * 1000
@@ -116,11 +117,15 @@ export default class AppReleaseUpdateService {
     }
   }
 
-  /** VPN 启动后的自动静默检查：每 24 小时查一次，仅当存在更新且未被忽略时返回。 */
+  /** VPN 启动后的自动静默检查：每 24 小时查一次，仅当开启自动检查、存在更新且未被忽略时返回。 */
   static async checkAfterVpnStarted(mixedPort: number, currentVersion: string,
     force: boolean = false): Promise<AppReleaseInfo | null> {
     const now = Date.now()
     if (AppReleaseUpdateService.checking) return null
+    if (!force) {
+      const autoCheckEnabled = await AppReleaseUpdateService.isAutoCheckEnabled()
+      if (!autoCheckEnabled) return null
+    }
     if (!force && now - AppReleaseUpdateService.lastAttemptAt < ATTEMPT_INTERVAL_MS) return null
     const lastSuccessfulCheck = await Xb_PreferenceUtil.get<number>(LAST_SUCCESSFUL_CHECK_KEY, 0)
     if (!force && now - lastSuccessfulCheck < CHECK_INTERVAL_MS) return null
@@ -202,6 +207,22 @@ export default class AppReleaseUpdateService {
 
   static async ignoreVersion(version: string): Promise<void> {
     await Xb_PreferenceUtil.put(IGNORED_TAG_KEY, normalizedVersion(version))
+  }
+
+  static async getIgnoredVersion(): Promise<string> {
+    return await Xb_PreferenceUtil.get<string>(IGNORED_TAG_KEY, '')
+  }
+
+  static async clearIgnoredVersion(): Promise<void> {
+    await Xb_PreferenceUtil.put(IGNORED_TAG_KEY, '')
+  }
+
+  static async isAutoCheckEnabled(): Promise<boolean> {
+    return await Xb_PreferenceUtil.get<boolean>(AUTO_CHECK_ENABLED_KEY, true)
+  }
+
+  static async setAutoCheckEnabled(enabled: boolean): Promise<void> {
+    await Xb_PreferenceUtil.put(AUTO_CHECK_ENABLED_KEY, enabled)
   }
 
   /**

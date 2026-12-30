@@ -20,7 +20,7 @@ export struct MoreTop {
   @Prop needBackButton: boolean = false
 
   // 标题
-  @State title?: Resource = undefined
+  @State title?: ResourceStr = undefined
   // 副标题
   @State subtitle: ResourceStr = ''
   @Consume searchText: string

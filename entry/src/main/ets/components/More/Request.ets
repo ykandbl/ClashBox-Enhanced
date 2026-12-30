@@ -9,9 +9,17 @@ import { curves } from "@kit.ArkUI"
 import { customAnimationUtil } from "../../common/utils/Animation"
 import ClashViewModel from "../../entryability/ClashViewModel"
 import { ConnectionInfo } from "proxy_core"
-import { getRequestText, getSourceText, getTheSourceText } from "./Connect"
+import { getConnectionTargetText, getRequestText, getSourceText, getTheSourceText } from "./Connect"
 import { ConnectItemDataSource } from "../../common/datasources/ConnectData"
 import { NeedClearMoreStack, PageMargin } from "../../common/breakpoint/BreakPoint"
+import { Xb_Copy } from "xb_components/src/main/ets/utils/ClipBoardUtil"
+import { Xb_ToastUtil } from "xb_components"
+import {
+  extractQuickRuleTarget,
+  QuickRuleAction,
+  quickRuleActionLabel
+} from "../../common/utils/QuickRuleHelpers"
+import { RuleTemplateService } from "../../common/utils/RuleTemplateService"
 
 @Builder
 export function RequestBuilder(name: string, param: Object){
@@ -33,6 +41,7 @@ struct RequestPage {
   @StorageProp('topRectHeight') topRectHeight: number = 0
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
   @StorageLink('appConfig') appConfig: AppConfig = new AppConfig()
+  @StorageLink('ruleTemplateRevision') ruleTemplateRevision: number = 0
   // 一级图标色，黑色
   @State icon_primary: ResourceColor = $r('sys.color.icon_primary')
   // page内顶部标题偏移量
@@ -43,31 +52,76 @@ struct RequestPage {
   @Consume @Watch('RequestList') isSearching: boolean
   @Consume @Watch('searchRequest') searchText: string
 
+  private startPolling(): void {
+    this.stopPolling()
+    if (!this.appConfig.enableRequest) return
+    this.intervalId = setInterval(() => {
+      void this.getRequest()
+    }, 9000)
+  }
+
+  private stopPolling(): void {
+    if (this.intervalId !== 0) {
+      clearInterval(this.intervalId)
+      this.intervalId = 0
+    }
+  }
+
+  private applyQuickRule(item: ConnectionInfo, action: QuickRuleAction): void {
+    const target = extractQuickRuleTarget(item.metadata.host, item.metadata.destinationIP)
+    if (!target) {
+      Xb_ToastUtil.showToast({ message: '未识别到可用的域名或 IP', duration: 1800 })
+      return
+    }
+    const result = RuleTemplateService.addQuickRule(target, action)
+    this.ruleTemplateRevision += 1
+    void ClashViewModel.loadConfig(true, 'QuickRuleFromRequest')
+    Xb_ToastUtil.showToast({
+      message: `${result.replaced ? '已更新' : '已添加'}：${target.display} → ${quickRuleActionLabel(action)}`,
+      duration: 2000
+    })
+  }
+
+  @Builder
+  QuickRuleMenu(item: ConnectionInfo) {
+    Menu() {
+      MenuItem({ content: '设为直连（DIRECT）' })
+        .onClick(() => this.applyQuickRule(item, 'DIRECT'))
+      MenuItem({ content: '设为代理（当前策略组）' })
+        .onClick(() => this.applyQuickRule(item, 'MATCH'))
+      MenuItem({ content: '设为拦截（REJECT）' })
+        .onClick(() => this.applyQuickRule(item, 'REJECT'))
+      MenuItem({ content: '复制目标信息' })
+        .onClick(() => {
+          const target = getConnectionTargetText(item.metadata)
+          const summary = `${getRequestText(item.metadata)} | ${(item.chains ?? []).join(' -> ')}`
+          Xb_Copy(summary)
+          Xb_ToastUtil.showToast({ message: `已复制：${target}`, duration: 1500 })
+        })
+    }
+  }
+
   async aboutToAppear(): Promise<void> {
     this.requestListData.empty()
     if (this.appConfig.enableRequest) {
-      this.getRequest()
-      this.intervalId = setInterval(() => {
-        this.getRequest()
-      }, 9000)
+      await this.getRequest()
+      this.startPolling()
     }
   }
 
   aboutToDisappear(): void {
-    clearInterval(this.intervalId)
+    this.stopPolling()
     this.requestListData.empty()
   }
 
   RequestList() {
     if (this.isSearching) {
       // 暂停计时任务
-      clearInterval(this.intervalId)
+      this.stopPolling()
     } else {
       // 如果不在搜索，还原请求列表并恢复计时任务
       this.requestListData.restoreData()
-      this.intervalId = setInterval(() => {
-        this.getRequest()
-      }, 9000)
+      this.startPolling()
     }
   }
 
@@ -77,15 +131,13 @@ struct RequestPage {
     keyword = this.searchText
     if (keyword !== '') {
       hilog.info(0xFF00, 'Request', `#smartsearchRequest 开始搜索，搜索文本：${this.searchText}`)
-      // 搜索
       this.requestListData.searchData(keyword)
     } else {
       hilog.info(0xFF00, 'Request', `#smartsearchRequest 空搜索文本：${this.searchText}`)
-      // 空文本还原请求列表并恢复计时任务
       this.requestListData.restoreData()
-      this.intervalId = setInterval(() => {
-        this.getRequest()
-      }, 9000)
+      if (!this.isSearching) {
+        this.startPolling()
+      }
     }
   }
 
@@ -120,15 +172,15 @@ struct RequestPage {
               // 启用按钮
               this.getUIContext().animateTo({ duration: this.uiConfig.animationSpeed, curve: Curve.Linear }, () => {
                 this.appConfig.enableRequest = !this.appConfig.enableRequest
-                // this.needSearch = this.appConfig.enableRequest
+                this.needSearch = this.appConfig.enableRequest
                 if (!this.appConfig.enableRequest) {
-                  clearInterval(this.intervalId)
+                  this.stopPolling()
+                  this.isSearching = false
+                  this.searchText = ''
                   this.requestListData.clear()
                 } else {
-                  this.getRequest()
-                  this.intervalId = setInterval(() => {
-                    this.getRequest()
-                  }, 9000)
+                  void this.getRequest()
+                  this.startPolling()
                 }
               })
             }
@@ -175,7 +227,16 @@ struct RequestPage {
                       .alignItems(HorizontalAlign.Start)
                       .layoutWeight(1)
 
-                      Blank()
+                      Button({ type: ButtonType.Circle, stateEffect: true }) {
+                        SymbolGlyph($r('sys.symbol.dot_grid_2x2'))
+                          .fontSize(18)
+                          .fontColor([this.icon_primary])
+                      }
+                      .width(36)
+                      .height(36)
+                      .margin({ left: 8 })
+                      .backgroundColor($r('app.color.settings_container_background'))
+                      .bindMenu(this.QuickRuleMenu(item))
                     }
                     .width('100%')
                     .padding(12)
@@ -183,6 +244,12 @@ struct RequestPage {
                     .width('100%')
                     .backgroundColor($r('app.color.container_background'))
                     .borderRadius(BORDER_RADIUS_20)
+                    .onClick(() => {
+                      const target = getConnectionTargetText(item.metadata)
+                      const summary = `${getRequestText(item.metadata)} | ${(item.chains ?? []).join(' -> ')}`
+                      Xb_Copy(summary)
+                      Xb_ToastUtil.showToast({ message: `已复制：${target}`, duration: 1500 })
+                    })
                   }.width('100%')
                   .transition(customAnimationUtil.isScaleTranFast(index, this.uiConfig))
                 })
@@ -212,13 +279,13 @@ struct RequestPage {
     .hideTitleBar(true)
     .backgroundColor($r('app.color.background'))
     .onShown(() => {
-      // 初始化搜索按钮
-      // this.needSearch = this.appConfig.enableRequest
-      this.needSearch = false
+      // 启用请求记录时开放顶栏实时搜索
+      this.needSearch = this.appConfig.enableRequest
     })
     .onWillHide(() => {
       this.needSearch = false
       this.isSearching = false
+      this.searchText = ''
     })
     .onBackPressed(() => {
       if(this.isSearching) {

@@ -19,7 +19,8 @@ import { customAnimationUtil } from "../../common/utils/Animation";
 import { NavigationListPadding } from "../../common/breakpoint/BreakPoint";
 import { ConfigData } from "../../common/entity/PageArgumentEntity";
 import { scanCore, scanBarcode } from '@kit.ScanKit'; // 导入默认界面扫码
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
+import { Xb_ToastUtil } from "xb_components";
 import SubscriptionCompatibilityService from "../../common/utils/SubscriptionCompatibilityService";
 
 interface ConfigAddType {
@@ -87,6 +88,59 @@ export struct ConfigAdd {
       Navigation(this.configAddPageInfos){
         // 添加配置几种方式的ListItem START
         List({ space: 12 }) {
+          // 剪贴板一键粘贴导入卡片（使用鸿蒙 PasteButton 安全控件，零剪贴板权限弹窗）
+          ListItem() {
+            Row({ space: 12 }) {
+              Stack() {
+                SymbolGlyph($r('sys.symbol.doc_text_on_doc_text'))
+                  .fontSize(22)
+                  .fontColor([this.icon_emphasize])
+              }
+              .width(42)
+              .height(42)
+              .borderRadius(12)
+              .backgroundColor($r('app.color.settings_container_background'))
+
+              Column({ space: 3 }) {
+                Text('从剪贴板快速导入')
+                  .fontSize(16)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('sys.color.font_primary'))
+                Text('自动提取复制的订阅链接或 clash:// 链接')
+                  .fontSize(12)
+                  .fontColor($r('sys.color.font_secondary'))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+
+              PasteButton({
+                icon: PasteIconStyle.LINES,
+                text: PasteDescription.PASTE,
+                buttonType: ButtonType.Capsule
+              })
+                .height(34)
+                .fontSize(13)
+                .backgroundColor(this.icon_emphasize)
+                .fontColor(Color.White)
+                .iconColor(Color.White)
+                .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+                  if (result === PasteButtonOnClickResult.SUCCESS) {
+                    void this.importFromClipboard()
+                  } else {
+                    Xb_ToastUtil.showToast({ message: '剪贴板读取失败，请直接进入链接导入手动粘贴', duration: 2000 })
+                  }
+                })
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+            .alignItems(VerticalAlign.Center)
+          }
+          .backgroundColor($r('app.color.container_background'))
+          .width('100%')
+          .borderRadius(BORDER_RADIUS_20)
+
           ForEach(this.configAddTypeArray, (item: ConfigAddType, index: number) => {
             ListItem() {
               Row({ space: 14 }) {
@@ -203,6 +257,32 @@ export struct ConfigAdd {
 
   aboutToAppear(): void {
     hilog.info(0xC020, componentName, `#aboutToAppear executed`)
+  }
+
+  private async importFromClipboard(): Promise<void> {
+    try {
+      const data = await pasteboard.getSystemPasteboard().getData()
+      const plainText = data.getPrimaryText() ?? ''
+      const extracted = SubscriptionCompatibilityService.extractSubscriptionFromClipboardText(plainText)
+      if (!extracted) {
+        Xb_ToastUtil.showToast({ message: '剪贴板中未识别到有效的 http(s) 或 clash:// 订阅链接', duration: 2200 })
+        return
+      }
+      const params: ConfigData = {
+        configId: 'new',
+        isNewConfig: true,
+        configName: extracted.name,
+        configUrl: extracted.url,
+        disableUpdate: false,
+        isConfigAutoUpdate: false,
+        lastUpdateDateTime: 0,
+        updateTime: 0,
+      }
+      this.configAddPageInfos.pushPathByName(RouteName.IMPORT_CONFIG_FROM_URL, params, true)
+    } catch (error) {
+      hilog.warn(0xC020, componentName, `读取剪贴板订阅失败: ${(error as Error)?.message ?? ''}`)
+      Xb_ToastUtil.showToast({ message: '未能读取剪贴板内容，请手动粘贴', duration: 2000 })
+    }
   }
 
   aboutToDisappear(): void {

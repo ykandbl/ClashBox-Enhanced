@@ -2150,7 +2150,7 @@
     },
     {
       "name": "SwitchProxyWidget1x2_display_name",
-      "value": "開關卡片"
+      "value": "快捷開關"
     },
     {
       "name": "EntryFormAbility_desc",
@@ -2162,7 +2162,7 @@
     },
     {
       "name": "SwitchProxyWidget1x2_desc",
-      "value": "卡片大小: 1×2"
+      "value": "一鍵啟停代理"
     },
     {
       "name": "SwitchProxyWidget2x2_display_name",
@@ -2174,19 +2174,19 @@
     },
     {
       "name": "CurrentNodeWidget2x2_desc",
-      "value": "卡片大小: 2×2"
+      "value": "檢視目前節點、延遲並一鍵啟停"
     },
     {
       "name": "IPAddressWidget2x2_desc",
-      "value": "卡片大小: 2×2"
+      "value": "檢視公網出口地區與 IP 位址"
     },
     {
       "name": "IPAddressWidget2x2_display_name",
-      "value": "IP位址卡片"
+      "value": "出口 IP"
     },
     {
       "name": "CurrentNodeWidget2x2_display_name",
-      "value": "當前節點卡片"
+      "value": "目前節點"
     },
     {
       "name": "switch_proxy_title",
@@ -2540,47 +2540,181 @@
       "name": "access_control_limit_msg",
       "value": "名額不足，僅添加 %d 個，略過 %s 個"
     },
-    { "name": "runtime_diagnostics", "value": "運行與診斷" },
-    { "name": "runtime_diagnostics_subtitle", "value": "VPN、後台任務、核心狀態" },
-    { "name": "runtime_status_title", "value": "即時運行狀態" },
-    { "name": "runtime_vpn_tunnel", "value": "VPN 隧道" },
-    { "name": "runtime_background_task", "value": "系統長時任務" },
-    { "name": "runtime_core_rpc", "value": "核心通訊" },
-    { "name": "runtime_running", "value": "運行中" },
-    { "name": "runtime_stopped", "value": "已停止" },
-    { "name": "runtime_normal", "value": "正常" },
-    { "name": "runtime_abnormal", "value": "異常，正在自動恢復" },
-    { "name": "runtime_follow_vpn", "value": "隨 VPN 啟動" },
-    { "name": "runtime_not_ready", "value": "尚未就緒" },
-    { "name": "runtime_architecture", "value": "核心運行位置" },
-    { "name": "runtime_architecture_foreground", "value": "應用程序進程（穩定模式）" },
-    { "name": "runtime_disconnect_record", "value": "VPN 通訊中斷記錄" },
-    { "name": "runtime_background_explanation", "value": "系統長時任務由 VPN 啟停自動管理；無需再啟用模擬定位、模擬下載或空白畫中畫保活。" },
-    { "name": "data_management", "value": "資料管理" },
-    { "name": "data_management_subtitle", "value": "重設介面、刪除訂閱或完整清理" },
-    { "name": "data_reset_ui", "value": "重設介面設定" },
-    { "name": "data_reset_ui_subtitle", "value": "還原外觀、通知等偏好，保留設定與訂閱" },
-    { "name": "data_reset_ui_confirm", "value": "將停止 VPN 並還原介面與通知偏好。設定與訂閱保持不變。" },
-    { "name": "data_clear_profiles", "value": "刪除全部設定與訂閱" },
-    { "name": "data_clear_profiles_subtitle", "value": "刪除全部設定、訂閱資訊及節點快取" },
-    { "name": "data_clear_profiles_confirm", "value": "將永久刪除全部設定、訂閱資訊和節點快取。" },
-    { "name": "data_full_reset", "value": "完整重設應用程式" },
-    { "name": "data_full_reset_subtitle", "value": "清理設定、訂閱、覆寫和全部應用程式偏好" },
-    { "name": "data_full_reset_confirm", "value": "將應用程式恢復到首次安裝狀態並刪除全部本機資料。" },
-    { "name": "data_confirm_reset", "value": "確認重設" },
-    { "name": "data_confirm_delete", "value": "確認刪除" },
-    { "name": "data_management_tip", "value": "刪除操作會先停止 VPN，再清理所選的本機資料與快取。" },
-    { "name": "data_reset_complete", "value": "介面設定已重設" },
-    { "name": "data_profiles_cleared", "value": "設定與訂閱已刪除" },
-    { "name": "data_full_reset_complete", "value": "應用程式資料已完整重設" },
-    { "name": "data_operation_failed", "value": "資料操作失敗，請重試" },
-    { "name": "vpn_floating_window", "value": "VPN 懸浮小窗" },
-    { "name": "vpn_floating_window_subtitle", "value": "僅顯示運行狀態，不參與後台保活" },
-    { "name": "notice_main_switch_subtitle", "value": "控制應用程式的普通通知" },
-    { "name": "speed_notification", "value": "VPN 通知顯示網速" },
-    { "name": "speed_notification_subtitle", "value": "把目前節點和上下行速度合併到系統 VPN 隧道通知" },
-    { "name": "vpn_system_notification_explanation", "value": "VPN 運行時只顯示一條系統長時任務通知。開啟上面的選項後，節點和即時網速會直接顯示在同一條通知中。" },
-    { "name": "backup_credentials_excluded", "value": "安全提示：備份檔案包含設定與訂閱連結，請妥善保管，不要公開分享。" },
-    { "name": "RuleTemplates", "value": "自訂規則模板" }
+    {
+      "name": "runtime_diagnostics",
+      "value": "運行與診斷"
+    },
+    {
+      "name": "runtime_diagnostics_subtitle",
+      "value": "VPN、後台任務、核心狀態"
+    },
+    {
+      "name": "runtime_status_title",
+      "value": "即時運行狀態"
+    },
+    {
+      "name": "runtime_vpn_tunnel",
+      "value": "VPN 隧道"
+    },
+    {
+      "name": "runtime_background_task",
+      "value": "系統長時任務"
+    },
+    {
+      "name": "runtime_core_rpc",
+      "value": "核心通訊"
+    },
+    {
+      "name": "runtime_running",
+      "value": "運行中"
+    },
+    {
+      "name": "runtime_stopped",
+      "value": "已停止"
+    },
+    {
+      "name": "runtime_normal",
+      "value": "正常"
+    },
+    {
+      "name": "runtime_abnormal",
+      "value": "異常，正在自動恢復"
+    },
+    {
+      "name": "runtime_follow_vpn",
+      "value": "隨 VPN 啟動"
+    },
+    {
+      "name": "runtime_not_ready",
+      "value": "尚未就緒"
+    },
+    {
+      "name": "runtime_architecture",
+      "value": "核心運行位置"
+    },
+    {
+      "name": "runtime_architecture_foreground",
+      "value": "應用程序進程（穩定模式）"
+    },
+    {
+      "name": "runtime_disconnect_record",
+      "value": "VPN 通訊中斷記錄"
+    },
+    {
+      "name": "runtime_background_explanation",
+      "value": "系統長時任務由 VPN 啟停自動管理；無需再啟用模擬定位、模擬下載或空白畫中畫保活。"
+    },
+    {
+      "name": "data_management",
+      "value": "資料管理"
+    },
+    {
+      "name": "data_management_subtitle",
+      "value": "重設介面、刪除訂閱或完整清理"
+    },
+    {
+      "name": "data_reset_ui",
+      "value": "重設介面設定"
+    },
+    {
+      "name": "data_reset_ui_subtitle",
+      "value": "還原外觀、通知等偏好，保留設定與訂閱"
+    },
+    {
+      "name": "data_reset_ui_confirm",
+      "value": "將停止 VPN 並還原介面與通知偏好。設定與訂閱保持不變。"
+    },
+    {
+      "name": "data_clear_profiles",
+      "value": "刪除全部設定與訂閱"
+    },
+    {
+      "name": "data_clear_profiles_subtitle",
+      "value": "刪除全部設定、訂閱資訊及節點快取"
+    },
+    {
+      "name": "data_clear_profiles_confirm",
+      "value": "將永久刪除全部設定、訂閱資訊和節點快取。"
+    },
+    {
+      "name": "data_full_reset",
+      "value": "完整重設應用程式"
+    },
+    {
+      "name": "data_full_reset_subtitle",
+      "value": "清理設定、訂閱、覆寫和全部應用程式偏好"
+    },
+    {
+      "name": "data_full_reset_confirm",
+      "value": "將應用程式恢復到首次安裝狀態並刪除全部本機資料。"
+    },
+    {
+      "name": "data_confirm_reset",
+      "value": "確認重設"
+    },
+    {
+      "name": "data_confirm_delete",
+      "value": "確認刪除"
+    },
+    {
+      "name": "data_management_tip",
+      "value": "刪除操作會先停止 VPN，再清理所選的本機資料與快取。"
+    },
+    {
+      "name": "data_reset_complete",
+      "value": "介面設定已重設"
+    },
+    {
+      "name": "data_profiles_cleared",
+      "value": "設定與訂閱已刪除"
+    },
+    {
+      "name": "data_full_reset_complete",
+      "value": "應用程式資料已完整重設"
+    },
+    {
+      "name": "data_operation_failed",
+      "value": "資料操作失敗，請重試"
+    },
+    {
+      "name": "vpn_floating_window",
+      "value": "VPN 懸浮小窗"
+    },
+    {
+      "name": "vpn_floating_window_subtitle",
+      "value": "僅顯示運行狀態，不參與後台保活"
+    },
+    {
+      "name": "notice_main_switch_subtitle",
+      "value": "控制應用程式的普通通知"
+    },
+    {
+      "name": "speed_notification",
+      "value": "VPN 通知顯示網速"
+    },
+    {
+      "name": "speed_notification_subtitle",
+      "value": "把目前節點和上下行速度合併到系統 VPN 隧道通知"
+    },
+    {
+      "name": "vpn_system_notification_explanation",
+      "value": "VPN 運行時只顯示一條系統長時任務通知。開啟上面的選項後，節點和即時網速會直接顯示在同一條通知中。"
+    },
+    {
+      "name": "backup_credentials_excluded",
+      "value": "安全提示：備份檔案包含設定與訂閱連結，請妥善保管，不要公開分享。"
+    },
+    {
+      "name": "RuleTemplates",
+      "value": "自訂規則模板"
+    },
+    {
+      "name": "ProxyDashboardWidget2x4_display_name",
+      "value": "代理總覽"
+    },
+    {
+      "name": "ProxyDashboardWidget2x4_desc",
+      "value": "節點、延遲、出口 IP 與時長一覽"
+    }
   ]
 }

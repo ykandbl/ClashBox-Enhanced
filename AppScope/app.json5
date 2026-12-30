@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "org.xbgroup.clashboxLTS",
     "vendor": "BaiLe",
-    "versionCode": 2030000,
-    "versionName": "2.3.0",
+    "versionCode": 2040000,
+    "versionName": "2.4.0",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

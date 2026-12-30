@@ -20,7 +20,7 @@ import { Xb_ToastUtil } from 'xb_components';
 import { EventHub, EventKey } from '../../common/EventHub';
 import { emptyNodeDelay, NodeDelayResult, nodeDelayErrorText, nodeDelayText } from '../../common/utils/NodeDelayRunner';
 import NodeQualityService, { NodeQualityMode, NodeQualityResult, nodeQualityBrief } from '../../common/utils/NodeQualityService';
-import { filterProxyItemsByQuery } from '../../common/utils/NetworkSafeguardUtil';
+import { filterAvailableProxyItems, filterProxyItemsByQuery } from '../../common/utils/NetworkSafeguardUtil';
 
 // 组件名
 const componentName: string = 'ProxyPage'
@@ -108,6 +108,7 @@ struct ProxyGroupItem {
   @State selectedNodeName: string = ''
   @Prop disabled: boolean
   @Prop @Watch('applySort') searchKeyword: string = ''
+  @Prop @Watch('applySort') onlyAvailable: boolean = false
   @State visibleNodeCount: number = 0
   // 宽度断点
   @StorageLink ('currentWidthBreakpoint') widthBp: WidthBreakpoint = 1
@@ -140,16 +141,18 @@ struct ProxyGroupItem {
   }
 
   build() {
-    if (this.searchKeyword.trim().length > 0 && this.visibleNodeCount === 0) {
+    if ((this.searchKeyword.trim().length > 0 || this.onlyAvailable) && this.visibleNodeCount === 0) {
       Column({ space: 8 }) {
         SymbolGlyph($r('sys.symbol.magnifyingglass'))
           .fontSize(32)
           .fontColor([$r('sys.color.icon_tertiary')])
-        Text('未找到匹配的节点')
+        Text(this.onlyAvailable ? '暂无已测通的可用节点' : '未找到匹配的节点')
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('sys.color.font_secondary'))
-        Text(`当前关键词：${this.searchKeyword.trim()}`)
+        Text(this.onlyAvailable
+          ? '请先点右下角测速，或关闭“仅看可用”查看全部节点'
+          : `当前关键词：${this.searchKeyword.trim()}`)
           .fontSize(12)
           .fontColor($r('sys.color.font_tertiary'))
       }
@@ -308,7 +311,8 @@ struct ProxyGroupItem {
       // final quality results.  Sorting here would otherwise expose a
       // half-completed run when the page is recreated in the foreground.
       if (AppStorage.get<boolean>('nodeQualityTestRunning') === true) return
-      if (this.appConfig.proxySort === ProxySort.Delay || this.appConfig.proxySort === ProxySort.Experience) {
+      if (this.onlyAvailable || this.appConfig.proxySort === ProxySort.Delay ||
+        this.appConfig.proxySort === ProxySort.Experience) {
         this.applySort()
       }
     }, false)
@@ -347,7 +351,14 @@ struct ProxyGroupItem {
       this.visibleNodeCount = 0
       return
     }
-    const filtered = filterProxyItemsByQuery(this.proxyitems, this.searchKeyword)
+    const queried = filterProxyItemsByQuery(this.proxyitems, this.searchKeyword)
+    const filtered = filterAvailableProxyItems(queried, this.onlyAvailable, (name: string): number => {
+      const result = ClashViewModel.delayMap.get(name)
+      if (!result) return 0
+      if (result.status === 'ok' && result.delay > 0) return result.delay
+      if (result.status === 'timeout' || result.status === 'error') return -1
+      return 0
+    })
     this.visibleNodeCount = filtered.length
     if (this.appConfig.proxySort == ProxySort.Default) {
       this.proxyLazyItems.DefaultSortItems(filtered)

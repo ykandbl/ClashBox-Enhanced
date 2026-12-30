@@ -1,4 +1,5 @@
 import { Context } from '@kit.AbilityKit'
+import { BusinessError } from '@kit.BasicServicesKit'
 import { preferences } from '@kit.ArkData'
 import { formBindingData, formProvider } from '@kit.FormKit';
 import { ClashConfig, IpInfo, Profile } from 'proxy_core';
@@ -17,6 +18,14 @@ class changeProxyParams {
   }
 }
 
+/** 清理在国行鸿蒙字体中会渲染为空白的旗帜字符（如 TW 区域指示符）及首尾空白，避免卡片标题左侧出现多余缩进。 */
+export function sanitizeCardNodeName(rawName: string): string {
+  return `${rawName ?? ''}`
+    .replace(/\uD83C\uDDF9\uD83C\uDDFC/g, '')
+    .replace(/^\s+/, '')
+    .trim()
+}
+
 /**
  * @author: SummerKaze
  * @description: 卡片ID持久化管理
@@ -32,6 +41,8 @@ class CardManager {
   private vpnDesiredRunningKey: string = 'vpnDesiredRunning'
   private nodeQualityCacheKey: string = 'nodeQualityCache'
   private nodeQualityHistoryKey: string = 'nodeQualityHistoryV1'
+  private lastRemoteIpKey: string = 'lastRemoteIp'
+  private lastDelayKey: string = 'lastDelay'
 
   /** @description 初始化 */
   init(context: Context) {
@@ -72,17 +83,74 @@ class CardManager {
     }
   }
 
+  private updateSingleForm(formId: string, data: formBindingData.FormBindingData): void {
+    if (!formId) return
+    try {
+      const result = formProvider.updateForm(formId, data)
+      if (result && typeof result.catch === 'function') {
+        result.catch((err: BusinessError) => {
+          if (err && (err.code === 16501001 || err.code === 16500100)) {
+            this.delCardId(formId)
+          }
+        })
+      }
+    } catch (_) {
+    }
+  }
+
+  private broadcastFormData(payload: Record<string, Object>): void {
+    const ids = this.getCardIdList()
+    if (ids.length === 0) return
+    const data = formBindingData.createFormBindingData(payload)
+    ids.forEach((formId: string) => {
+      this.updateSingleForm(formId, data)
+    })
+  }
+
+  /** 向指定卡片推送初始完整状态，避免新添加的桌面卡片一直显示默认占位文案。 */
+  pushCardSnapshot(formId: string, proxyEnabled: boolean, currentProxyName: string = '', tips: string = ''): void {
+    if (!formId) return
+    const cleanName = sanitizeCardNodeName(currentProxyName)
+    const savedIp = this.getLastRemoteIp()
+    const savedDelay = this.getLastDelay()
+    const payload: Record<string, Object> = {
+      'proxyEnabled': proxyEnabled,
+      'loading': false,
+      'tips': tips,
+      'delay': savedDelay
+    }
+    if (cleanName.length > 0) {
+      payload['currentProxyName'] = cleanName
+    }
+    if (savedIp && savedIp.ip) {
+      payload['remoteIp'] = savedIp as Object
+    }
+    const data = formBindingData.createFormBindingData(payload)
+    this.updateSingleForm(formId, data)
+  }
+
+  getLastRemoteIp(): IpInfo | null {
+    if (!this.store) return null
+    try {
+      const raw = this.store.getSync(this.lastRemoteIpKey, '') as string
+      if (!raw) return null
+      return JSON.parse(raw) as IpInfo
+    } catch (_) {
+      return null
+    }
+  }
+
+  getLastDelay(): number {
+    if (!this.store) return 0
+    return this.store.getSync(this.lastDelayKey, 0) as number
+  }
+
   /** @description 推送代理状态到所有卡片 */
   pushCartProxyMode(proxyEnabled: boolean, tips: string = '') {
-    // 创建推送数据
-    const data = formBindingData.createFormBindingData({
-      proxyEnabled,
-      loading: false,
-      tips,
-    })
-    this.getCardIdList().forEach(formId => {
-      // 推送到卡片
-      formProvider.updateForm(formId, data)
+    this.broadcastFormData({
+      'proxyEnabled': proxyEnabled,
+      'loading': false,
+      'tips': tips,
     })
   }
 
@@ -125,72 +193,44 @@ class CardManager {
   
   /** @description 推送loading状态到所有卡片 */
   pushCartLoading(loading: boolean) {
-    // 创建推送数据
-    const data = formBindingData.createFormBindingData({
-      loading,
-    })
-    this.getCardIdList().forEach(formId => {
-      // 推送到卡片
-      formProvider.updateForm(formId, data)
-    })
+    this.broadcastFormData({ 'loading': loading })
   }
 
   /** @description 推送IP地址到所有卡片 */
   pushCartProxyIpInfo(remoteIp: IpInfo) {
-    // 创建推送数据
-    const data = formBindingData.createFormBindingData({
-      remoteIp
-    })
-    this.getCardIdList().forEach(formId => {
-      // 推送到卡片
-      formProvider.updateForm(formId, data)
-    })
+    if (this.store && remoteIp && remoteIp.ip) {
+      try {
+        this.store.putSync(this.lastRemoteIpKey, JSON.stringify(remoteIp))
+        this.store.flushSync()
+      } catch (_) {
+      }
+    }
+    this.broadcastFormData({ 'remoteIp': remoteIp as Object, 'loading': false })
   }
 
   /** @description 推送当前节点名称到所有卡片 */
   pushCartCurrentProxyName(currentProxyName: string) {
-    const data = formBindingData.createFormBindingData({
-      currentProxyName
-    })
-    this.getCardIdList().forEach(formId => {
-      // 推送到卡片
-      formProvider.updateForm(formId, data)
-    })
+    const cleanName = sanitizeCardNodeName(currentProxyName)
+    this.broadcastFormData({ 'currentProxyName': cleanName || currentProxyName })
   }
 
   /** @description 推送VPN服务运行时间到所有卡片 */
   pushCartVpnServiceTime(proxyStartingDuration: string) {
-    const data = formBindingData.createFormBindingData({
-      proxyStartingDuration
-    })
-
-    this.getCardIdList().forEach(formId => {
-      // 推送到卡片
-      formProvider.updateForm(formId, data)
-    })
+    this.broadcastFormData({ 'proxyStartingDuration': proxyStartingDuration })
   }
 
   /** @description 推送主题色到所有卡片 */
   pushCartThemeColor(themeColor: ResourceColor) {
-    const data = formBindingData.createFormBindingData({
-      themeColor
-    })
-
-    this.getCardIdList().forEach(formId => {
-      // 推送到卡片
-      formProvider.updateForm(formId, data)
-    })
+    this.broadcastFormData({ 'themeColor': themeColor as Object })
   }
 
   /** @description 推送延迟 */
   pushCartDelay(delay: number) {
-    const data = formBindingData.createFormBindingData({
-      delay
-    })
-    this.getCardIdList().forEach(formId => {
-      // 推送到卡片
-      formProvider.updateForm(formId, data)
-    })
+    if (this.store && Number.isFinite(delay)) {
+      this.store.putSync(this.lastDelayKey, delay)
+      this.store.flushSync()
+    }
+    this.broadcastFormData({ 'delay': delay })
   }
 
   /** @description 获取选中的代理节点信息 */

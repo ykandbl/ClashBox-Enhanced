@@ -15,6 +15,9 @@ import { customSound } from "../../common/utils/SoundPoolUtil"
 import { UIConfig } from "../../entryability/AppState"
 import { customAnimationUtil } from "../../common/utils/Animation"
 import { NavigationListPadding } from "../../common/breakpoint/BreakPoint"
+import { pasteboard } from "@kit.BasicServicesKit"
+import { Xb_ToastUtil } from "xb_components"
+import SubscriptionCompatibilityService from "../../common/utils/SubscriptionCompatibilityService"
 
 const componentName: string = 'ConfigInfo'
 
@@ -74,11 +77,29 @@ export struct ConfigInfo {
 
         // 订阅链接
         Column({ space: 6 }) {
-          Text('URL')
-            .fontColor($r('sys.color.font_secondary'))
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .padding({ left: 4 })
+          Row() {
+            Text('URL')
+              .fontColor($r('sys.color.font_secondary'))
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .padding({ left: 4 })
+            Blank()
+            PasteButton({
+              text: PasteDescription.PASTE,
+              buttonType: ButtonType.Capsule
+            })
+              .height(28)
+              .fontSize(12)
+              .backgroundColor($r('app.color.container_background'))
+              .fontColor(this.icon_emphasize)
+              .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+                if (result === PasteButtonOnClickResult.SUCCESS) {
+                  void this.pasteSubscriptionUrl()
+                }
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
           TextArea({
             text: $$this.configData.configUrl,
             placeholder: $r('app.string.resource_path_placeholder')
@@ -354,6 +375,30 @@ export struct ConfigInfo {
   aboutToDisappear(): void {
     hilog.info(0xCA1A, componentName, `#aboutToDisappear executed`)
     customSound.destroySoundPool()
+  }
+
+  private async pasteSubscriptionUrl(): Promise<void> {
+    try {
+      const data = await pasteboard.getSystemPasteboard().getData()
+      const plainText = (data.getPrimaryText() ?? '').trim()
+      if (!plainText) {
+        Xb_ToastUtil.showToast({ message: '剪贴板为空', duration: 1500 })
+        return
+      }
+      const extracted = SubscriptionCompatibilityService.extractSubscriptionFromClipboardText(plainText)
+      if (extracted) {
+        this.configData.configUrl = extracted.url
+        if (!this.configData.configName.trim() && extracted.name) {
+          this.configData.configName = extracted.name
+        }
+        Xb_ToastUtil.showToast({ message: '已自动提取并填充订阅链接', duration: 1600 })
+      } else {
+        this.configData.configUrl = plainText
+        Xb_ToastUtil.showToast({ message: '已粘贴剪贴板文本', duration: 1500 })
+      }
+    } catch (_) {
+      Xb_ToastUtil.showToast({ message: '读取剪贴板失败', duration: 1500 })
+    }
   }
 
   CalcMS() {
