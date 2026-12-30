@@ -77,7 +77,7 @@ export struct ProxyNode {
           Text(`${this.item.name}`).ItemTextStyle()
             .maxLines(1)
           Text(protocolText(this.item.type, this.item.network, this.item.udp)).ItemTypeStyle()
-          if (this.qualityResult) {
+          if (this.qualityResult && this.qualityResult.status === 'ok') {
             Text(nodeQualityBrief(this.qualityResult))
               .fontSize(10).fontColor(this.qualityColor()).maxLines(1)
           }
@@ -107,7 +107,7 @@ export struct ProxyNode {
             .maxLines(2).padding({bottom: 5})
           Text(protocolText(this.item.type, this.item.network, this.item.udp)).ItemTypeStyle()
             .textOverflow({ overflow: TextOverflow.Ellipsis})
-          if (this.qualityResult) {
+          if (this.qualityResult && this.qualityResult.status === 'ok') {
             Text(nodeQualityBrief(this.qualityResult))
               .fontSize(10).fontColor(this.qualityColor()).maxLines(1)
           }
@@ -151,7 +151,7 @@ export struct ProxyNode {
           }
           .width('100%')
           .alignItems(VerticalAlign.Center)
-          if (this.qualityResult) {
+          if (this.qualityResult && this.qualityResult.status === 'ok') {
             Text(nodeQualityBrief(this.qualityResult))
               .fontSize(this.isPXSecScreen ? 9 : 10)
               .fontColor(this.qualityColor())

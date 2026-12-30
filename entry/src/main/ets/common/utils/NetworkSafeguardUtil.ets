@@ -247,3 +247,100 @@ export function filterProxyItemsByQuery<T extends SearchableProxyItem>(items: T[
     return true
   })
 }
+
+export interface RegionFilterChip {
+  label: string
+  query: string
+  count: number
+}
+
+interface RegionPreset {
+  label: string
+  query: string
+  patterns: string[]
+}
+
+const REGION_PRESETS: RegionPreset[] = [
+  { label: '香港', query: '香港', patterns: ['香港', '🇭🇰', 'hk', 'hong kong', 'hongkong'] },
+  { label: '台湾', query: '台湾', patterns: ['台湾', '台灣', '🇹🇼', 'tw', 'taiwan', '台北'] },
+  { label: '日本', query: '日本', patterns: ['日本', '🇯🇵', 'jp', 'japan', '东京', '東京', '大阪'] },
+  { label: '新加坡', query: '新加坡', patterns: ['新加坡', '狮城', '🇸🇬', 'sg', 'singapore'] },
+  { label: '美国', query: '美国', patterns: ['美国', '美國', '🇺🇸', 'us', 'usa', 'united states', '洛杉矶', '硅谷', '圣何塞', '纽约'] },
+  { label: '韩国', query: '韩国', patterns: ['韩国', '韓國', '🇰🇷', 'kr', 'korea', '首尔'] },
+  { label: '英国', query: '英国', patterns: ['英国', '英國', '🇬🇧', 'uk', 'united kingdom', '伦敦'] },
+  { label: '德国', query: '德国', patterns: ['德国', '德國', '🇩🇪', 'de', 'germany', '法兰克福'] },
+  { label: '加拿大', query: '加拿大', patterns: ['加拿大', '🇨🇦', 'ca', 'canada'] },
+  { label: '澳大利亚', query: '澳', patterns: ['澳大利亚', '澳洲', '🇦🇺', 'au', 'australia', '悉尼'] },
+  { label: '法国', query: '法国', patterns: ['法国', '法國', '🇫🇷', 'fr', 'france', '巴黎'] },
+  { label: '印度', query: '印度', patterns: ['印度', '🇮🇳', 'in', 'india'] },
+  { label: '土耳其', query: '土耳其', patterns: ['土耳其', '🇹🇷', 'tr', 'turkey'] }
+]
+
+function matchesRegionPattern(haystack: string, pattern: string): boolean {
+  if (/^[a-z]{2,3}$/.test(pattern)) {
+    const regex = new RegExp(`(^|[^a-z0-9])${pattern}([^a-z0-9]|$)`, 'i')
+    return regex.test(haystack)
+  }
+  return haystack.indexOf(pattern) >= 0
+}
+
+/**
+ * Extract up to `maxChips` region quick-filter chips actually present in the
+ * current proxy group, sorted by node count descending. Uses a query string
+ * that directly matches the existing multi-token node filter.
+ */
+export function extractQuickRegionFilters<T extends SearchableProxyItem>(
+  items: T[],
+  maxChips: number = 8
+): RegionFilterChip[] {
+  if (!Array.isArray(items) || items.length === 0) return []
+  const matched: RegionFilterChip[] = []
+  for (const preset of REGION_PRESETS) {
+    let count = 0
+    let directQueryMatches = 0
+    for (const item of items) {
+      const name = `${item.name ?? ''}`.toLowerCase()
+      if (!name) continue
+      if (preset.patterns.some((p: string): boolean => matchesRegionPattern(name, p))) {
+        count++
+        if (name.indexOf(preset.query.toLowerCase()) >= 0) {
+          directQueryMatches++
+        }
+      }
+    }
+    if (count > 0) {
+      // 若节点命名只用英文缩写（如 HK / JP / US）而不含中文地区名，用英文缩写作为查询词以确保点击必有结果。
+      const fallbackToken = preset.patterns.find((p: string): boolean => /^[a-z]{2,3}$/.test(p)) ?? preset.query
+      const query = directQueryMatches > 0 ? preset.query : fallbackToken.toUpperCase()
+      matched.push({ label: preset.label, query, count })
+    }
+  }
+  matched.sort((a: RegionFilterChip, b: RegionFilterChip): number => b.count - a.count)
+  return matched.slice(0, Math.max(1, maxChips))
+}
+
+/**
+ * Decide whether a bundled Geo database file in app resources should be copied
+ * into the core home directory on startup:
+ * - Always copy when missing or empty (0 bytes);
+ * - Copy on app version upgrade unless the user manually updated that file online;
+ * - Skip on normal cold starts to avoid rewriting ~39 MB every launch.
+ */
+export function shouldSyncBundledGeoFile(
+  targetExists: boolean,
+  targetSizeBytes: number,
+  lastSyncedVersionCode: number,
+  currentVersionCode: number,
+  userUpdated: boolean
+): boolean {
+  if (!targetExists || !Number.isFinite(targetSizeBytes) || targetSizeBytes <= 0) {
+    return true
+  }
+  if (userUpdated) {
+    return false
+  }
+  if (currentVersionCode > 0 && lastSyncedVersionCode !== currentVersionCode) {
+    return true
+  }
+  return false
+}

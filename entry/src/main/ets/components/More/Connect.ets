@@ -13,6 +13,8 @@ import { ConnectItemDataSource } from "../../common/datasources/ConnectData"
 import { hilog } from "@kit.PerformanceAnalysisKit"
 import { NeedClearMoreStack, PageMargin } from "../../common/breakpoint/BreakPoint"
 import { bundleManager } from '@kit.AbilityKit'
+import { Xb_Copy } from "xb_components/src/main/ets/utils/ClipBoardUtil"
+import { Xb_ToastUtil } from "xb_components"
 
 
 export function  getRequestText(metadata: Metadata ) {
@@ -433,8 +435,10 @@ struct Connect {
             onClick2: () => {
               this.getUIContext().animateTo({ duration: this.uiConfig.animationSpeed, curve: Curve.Linear }, () => {
                 this.appConfig.enableConnect = !this.appConfig.enableConnect
-                // this.needSearch = this.appConfig.enableConnect
+                this.needSearch = this.appConfig.enableConnect
                 if (!this.appConfig.enableConnect) {
+                  this.isSearching = false
+                  this.searchText = ''
                   clearInterval(this.intervalId)
                   this.connectListData.clear()
                   this.resetRouteCounts()
@@ -623,6 +627,12 @@ struct Connect {
                     .width('100%')
                     .backgroundColor($r('app.color.container_background'))
                     .borderRadius(BORDER_RADIUS_20)
+                    .onClick(() => {
+                      const target = getConnectionTargetText(item.metadata)
+                      const summary = `${getRequestText(item.metadata)} | ${getConnectionRouteText(item)} | ${(item.chains ?? []).join(' -> ')}`
+                      Xb_Copy(summary)
+                      Xb_ToastUtil.showToast({ message: `已复制：${target}`, duration: 1500 })
+                    })
                   }.width('100%')
                   .transition(customAnimationUtil.isScaleTranFast(index, this.uiConfig))
                 })
@@ -655,13 +665,13 @@ struct Connect {
     .hideTitleBar(true)
     .backgroundColor($r('app.color.background'))
     .onShown(() => {
-      // 初始化搜索按钮
-      // this.needSearch = this.appConfig.enableConnect
-      this.needSearch = false
+      // 启用连接记录时开放顶栏实时搜索
+      this.needSearch = this.appConfig.enableConnect
     })
     .onWillHide(() => {
       this.needSearch = false
       this.isSearching = false
+      this.searchText = ''
     })
     .onBackPressed(() => {
       if(this.isSearching) {

@@ -1244,7 +1244,7 @@ export struct CheckUpdate {
                   .backgroundColor('#1420A464')
 
                   Row({ space: 10 }) {
-                    Button('分享 / 发送去签名')
+                    Button('分享安装包')
                       .layoutWeight(1)
                       .fontColor(Color.White)
                       .backgroundColor(this.icon_emphasize)

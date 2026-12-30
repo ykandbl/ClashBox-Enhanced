@@ -147,18 +147,18 @@ export class NodeDelayRunner {
     return promise
   }
 
-  testAll(names: string[], publishResults: boolean = true): Promise<NodeDelayResult[]> {
+  testAll(names: string[], publishResults: boolean = true, streamPublish: boolean = false): Promise<NodeDelayResult[]> {
     if (this.batch) return this.batch
     const unique: string[] = Array.from(new Set(names))
     const id = ++this.batchId
     let completed = 0
     this.onProgress(true, 0, unique.length)
-    const tasks = unique.map((name: string) => this.enqueue(name, true).then((result: NodeDelayResult) => {
+    const tasks = unique.map((name: string) => this.enqueue(name, !streamPublish).then((result: NodeDelayResult) => {
       if (id === this.batchId) this.onProgress(true, ++completed, unique.length)
       return result
     }))
     const batch = Promise.all(tasks).then((results: NodeDelayResult[]) => {
-      if (id === this.batchId && publishResults) {
+      if (id === this.batchId && publishResults && !streamPublish) {
         this.publishBatch(results)
       }
       return results

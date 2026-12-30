@@ -24,7 +24,7 @@ import { PROXY_STARTED_DURATION_INIT_VALUE } from "../common/entity/Constants";
 import { Timer } from "../common/utils/HHmmssTimer";
 import { number2Time } from "../common/utils/TimeConvertUtil";
 import { picker } from "@kit.CoreFileKit"
-import { Xb_GetResourceString, Xb_ToastUtil } from "xb_components";
+import { Xb_GetResourceString, Xb_PreferenceUtil, Xb_ToastUtil } from "xb_components";
 import { accessControlRdb } from "../common/datasources/AccessControlRdb";
 import BackgroundDownService from "../common/utils/BackgroundDownService";
 import { RuleTemplateService } from '../common/utils/RuleTemplateService'
@@ -38,7 +38,11 @@ import NodeQualityService, { NodeQualityMode, NodeQualityResult, nodeQualityCach
   NodeQualityHistorySample, NodeQualityHistorySummary, autoFailoverHistoryScore,
   compactNodeQualitySample, dailyExperienceScore,
   selectQualityCandidates, summarizeNodeQualityHistory } from '../common/utils/NodeQualityService';
-import { filterPhysicalDnsServers, PhysicalNetworkSnapshot } from '../common/utils/NetworkSafeguardUtil';
+import {
+  filterPhysicalDnsServers,
+  PhysicalNetworkSnapshot,
+  shouldSyncBundledGeoFile
+} from '../common/utils/NetworkSafeguardUtil';
 
 export type DelayInfo = NodeDelayResult
 
@@ -595,6 +599,7 @@ export class ClashViewModel {
 
 
   private delayContextKey: string = ''
+  // 生产环境限制为 3 并发：减少移动网络和共享中转入口的瞬时握手拥塞，降低批量测速假超时。
   private delayRunner: NodeDelayRunner = new NodeDelayRunner(
     async (name: string): Promise<NodeDelayProbe> => this.probeNodeDelayWithFallback(name),
     (result: NodeDelayResult): void => {
@@ -609,7 +614,8 @@ export class ClashViewModel {
         AppStorage.setOrCreate('nodeQualityTestProgress', `连通性 ${completed}/${total} · ${percent}%`)
       }
       if (!running && total > 0) EventHub.sendEvent(EventKey.NodeDelayBatchComplete)
-    })
+    },
+    3)
   delayMap: Map<string, DelayInfo> = this.delayRunner.results
 
   private static readonly INFO_NODE_PATTERN: RegExp =
@@ -628,10 +634,8 @@ export class ClashViewModel {
       }
     }
     const primaryUrl = normalizeDelayTestUrl(AppStorage.get<AppConfig>('appConfig')?.testUrl ?? '')
-    // A batch probe is a quick reachability filter, not a full bandwidth test.
-    // Three seconds keeps dead nodes from blocking the six worker slots for too long;
-    // the independent fallback still protects nodes whose first target is incompatible.
-    const primary = await this.socketProxy.healthCheckDetailed(name, primaryUrl, 3000)
+    // 4.5 秒主源 + 4 秒备用源，配合 3 并发避免中转入口限流导致的批量假超时。
+    const primary = await this.socketProxy.healthCheckDetailed(name, primaryUrl, 4500)
     if (primary.value > 0) {
       return {
         value: primary.value, elapsedMs: primary.elapsedMs, source: '主测速源',
@@ -648,7 +652,7 @@ export class ClashViewModel {
     }
     const fallbackUrl = primaryUrl.includes('cloudflare.com') ?
       'https://www.gstatic.com/generate_204' : 'https://cp.cloudflare.com/generate_204'
-    const fallback = await this.socketProxy.healthCheckDetailed(name, fallbackUrl, 2500)
+    const fallback = await this.socketProxy.healthCheckDetailed(name, fallbackUrl, 4000)
     const fallbackCode = fallback.errorCode ?? 'connection'
     if (fallback.value > 0) {
       return {
@@ -696,19 +700,66 @@ export class ClashViewModel {
     return (await this.delayRunner.test(proxyName)).delay
   }
 
-  async testAllDelay(list: ProxyItem[], publishResults: boolean = true): Promise<NodeDelayResult[]> {
+  async testAllDelay(list: ProxyItem[], publishResults: boolean = true,
+    streamPublish: boolean = false): Promise<NodeDelayResult[]> {
     this.syncDelayContext()
     // Strategy groups and DIRECT are not subscription nodes. Testing a group
     // again duplicates its selected node and can perturb automatic selection.
     const nonNodes = ['Selector', 'URLTest', 'Fallback', 'LoadBalance', 'Relay', 'Direct', 'Reject', 'RejectDrop']
     const names = list.filter((item: ProxyItem) => !nonNodes.includes(item.type)).map((item: ProxyItem) => item.name)
-    const results = await this.delayRunner.testAll(names, publishResults)
+    const results = await this.delayRunner.testAll(names, publishResults, streamPublish)
     const ok = results.filter((item: NodeDelayResult) => item.status === 'ok').length
     const failed = results.filter((item: NodeDelayResult) => item.status === 'failed').length
     console.error(`[NodeDelay] batch complete total=${results.length} ok=${ok} failed=${failed}`)
     results.forEach((item: NodeDelayResult, index: number): void => {
       console.error(`[NodeDelay] result index=${index} id=${nodeDelayId(item.name)} state=${item.status} delay=${item.delay} code=${item.errorCode} elapsed=${item.elapsedMs}`)
     })
+    return results
+  }
+
+  /** 清理当前分组之前残留的失败质量测速提示，避免旧的 HTTP 403 / 超时红字留在卡片上。 */
+  clearFailedNodeQuality(profile: Profile | null, groupName: string): void {
+    if (!profile) return
+    this.ensureNodeQualityCache()
+    let removed = false
+    const toDelete: string[] = []
+    this.nodeQualityMap.forEach((value: NodeQualityResult, key: string): void => {
+      if (value.profileId === profile.id && value.group === groupName && value.status !== 'ok') {
+        toDelete.push(key)
+      }
+    })
+    toDelete.forEach((key: string): void => {
+      this.nodeQualityMap.delete(key)
+      removed = true
+    })
+    if (removed) {
+      AppStorage.setOrCreate('nodeQualityRevision',
+        (AppStorage.get<number>('nodeQualityRevision') ?? 0) + 1)
+    }
+  }
+
+  /** 一键延迟测速：并发测全组节点并逐个实时回显延迟，完成后按延迟排序。 */
+  async runQuickBatchDelayTest(profile: Profile, group: ProxyGroup,
+    list: ProxyItem[]): Promise<NodeDelayResult[]> {
+    if (!this.vpnStarted) throw new Error('请先启动VPN')
+    this.nodeQualityCancelled = false
+    this.clearFailedNodeQuality(profile, group.name)
+    const results = await this.testAllDelay(list, true, true)
+    if (this.nodeQualityCancelled) {
+      throw new Error('测速已停止')
+    }
+    const okCount = results.filter((item: NodeDelayResult): boolean => item.status === 'ok').length
+    if (okCount > 0) {
+      const config = AppStorage.get<AppConfig>('appConfig') || cardManager.getAppConfig()
+      if (config && (config.proxySort === ProxySort.Delay || config.proxySort === ProxySort.Experience)) {
+        config.proxySort = ProxySort.Delay
+        AppStorage.setOrCreate('appConfig', config)
+        AppStorage.set('appConfig', config)
+        cardManager.setAppConfig(config)
+      }
+      AppStorage.setOrCreate('nodeQualitySortRevision',
+        (AppStorage.get<number>('nodeQualitySortRevision') ?? 0) + 1)
+    }
     return results
   }
 
@@ -2653,17 +2704,57 @@ export class ClashViewModel {
     }
   }
 
-  async initGeoIp(){
-    let geoIp = await readFile(this.context?.resourceDir + "/geoip.metadb")
-    let home = await getHome(this.context)
-    writeFile(home+ "/geoip.metadb", geoIp)
-    let geoip = await readFile(this.context?.resourceDir + "/GeoIP.dat")
-    writeFile(home + "/GeoIP.dat", geoip)
-    let geoSite = await readFile(this.context?.resourceDir + "/GeoSite.dat")
-    writeFile(home + "/GeoSite.dat", geoSite)
-    let Country = await readFile(this.context?.resourceDir + "/ASN.mmdb")
-    writeFile(home + "/ASN.mmdb", Country)
-
+  async initGeoIp() {
+    if (!this.context) return
+    const resourceDir = this.context.resourceDir
+    const home = await getHome(this.context)
+    const currentVersionCode = Number(AppState.versionCode ?? 0)
+    const lastSyncedVersionCode = await Xb_PreferenceUtil.get<number>('geo_bundled_version_code', 0)
+    let userUpdatedFiles: string[] = []
+    try {
+      const rawUpdated = await Xb_PreferenceUtil.get<string>('geo_user_updated_files', '[]')
+      const parsed = JSON.parse(rawUpdated) as string[]
+      if (Array.isArray(parsed)) {
+        userUpdatedFiles = parsed
+      }
+    } catch (_) {
+      userUpdatedFiles = []
+    }
+    const geoFiles: string[] = ['geoip.metadb', 'GeoIP.dat', 'GeoSite.dat', 'ASN.mmdb']
+    let copiedCount = 0
+    for (const fileName of geoFiles) {
+      const srcPath = `${resourceDir}/${fileName}`
+      const dstPath = `${home}/${fileName}`
+      let targetExists = false
+      let targetSize = 0
+      try {
+        targetExists = await fs.access(dstPath)
+        if (targetExists) {
+          const stat = await fs.stat(dstPath)
+          targetSize = stat.size
+        }
+      } catch (_) {
+        targetExists = false
+        targetSize = 0
+      }
+      const userUpdated = userUpdatedFiles.includes(fileName)
+      if (!shouldSyncBundledGeoFile(targetExists, targetSize, lastSyncedVersionCode, currentVersionCode, userUpdated)) {
+        continue
+      }
+      try {
+        if (await fs.access(srcPath)) {
+          await fs.copyFile(srcPath, dstPath)
+          copiedCount++
+        }
+      } catch (err) {
+        hilog.warn(0xC020, 'GeoInit', `同步内置资源 ${fileName} 失败: ${(err as Error)?.message ?? 'unknown'}`)
+      }
+    }
+    if (currentVersionCode > 0 && lastSyncedVersionCode !== currentVersionCode) {
+      await Xb_PreferenceUtil.put('geo_bundled_version_code', currentVersionCode)
+    }
+    hilog.info(0xC020, 'GeoInit',
+      `Geo 数据库检查完成 copied=${copiedCount} versionCode=${currentVersionCode}`)
   }
 }
 export async  function readFile(filePath: string): Promise<Uint8Array | null> {

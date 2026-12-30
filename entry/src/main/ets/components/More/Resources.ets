@@ -5,7 +5,9 @@ import { Nothing, theCustomDialog } from "../Common/Common"
 import { MoreTop } from "./MoreTopBuilder"
 import { hilog } from "@kit.PerformanceAnalysisKit"
 import { convertTime } from "../../common/utils/TimeConvertUtil"
-import { ClashConfig } from 'proxy_core'
+import { ClashConfig, getHome } from 'proxy_core'
+import { fileIo as fs } from '@kit.CoreFileKit'
+import { Xb_PreferenceUtil, Xb_ToastUtil } from "xb_components"
 import { PromptAction } from '@kit.ArkUI'
 import { copy, UIConfig } from '../../entryability/AppState'
 import ClashViewModel from '../../entryability/ClashViewModel'
@@ -14,7 +16,6 @@ import { EventHub, EventKey } from "../../common/EventHub"
 import { customAnimationUtil, isON } from "../../common/utils/Animation"
 import { NeedClearMoreStack, PageMargin } from "../../common/breakpoint/BreakPoint"
 import { icon_primary } from "../Common/Common"
-import { Xb_ToastUtil } from "xb_components"
 
 // 资源数据
 interface ResourcesData {
@@ -31,17 +32,16 @@ interface ResourcesData {
 /**
  * 文件大小转换
  */
-function switchResourceSize(size: number) {
-  if (size < 1000) {
-    return `${size}KB`
-  } else if (size < 1000000) {
-    return `${Math.floor(size / 1000)}MB`
-  } else if (size < 1000000000) {
-    return `${Math.floor(size / 1000000)}GB`
-  } else if (size < 1000000000000) {
-    return `${Math.floor(size / 1000000000)}TB`
+function switchResourceSize(sizeKb: number) {
+  if (!Number.isFinite(sizeKb) || sizeKb <= 0) {
+    return '未知大小'
+  }
+  if (sizeKb < 1024) {
+    return `${Math.round(sizeKb)} KB`
+  } else if (sizeKb < 1024 * 1024) {
+    return `${(sizeKb / 1024).toFixed(1)} MB`
   } else {
-    return `${size}KB`
+    return `${(sizeKb / (1024 * 1024)).toFixed(2)} GB`
   }
 }
 
@@ -213,42 +213,106 @@ struct Resources {
     this.resourceListData.splice(index, 1, ItemData)
   }
 
-  async updateGeoDateItem(item: ResourcesData) {
+  private async refreshDiskResourceStats(): Promise<void> {
+    const context = this.getUIContext().getHostContext()
+    if (!context) return
     try {
-      const message = await ClashViewModel.updateGeoData(
-         item.resourceName,
-         item.fileName,
-      );
-      this.isLoading = -1
-      this.isLoadingAll = false
-      if (message != "") {
-        console.error("updateGeoDateItem ", message)
-        Xb_ToastUtil.showToast({ message: getResourceString($r('app.string.update_failed'), this) + " " + message })
+      const home = await getHome(context)
+      const updated: Array<ResourcesData> = []
+      for (const item of this.resourceListData) {
+        const filePath = `${home}/${item.fileName}`
+        let nextSize = item.resourceSize
+        let nextTime = item.updateTime
+        try {
+          if (await fs.access(filePath)) {
+            const stat = await fs.stat(filePath)
+            nextSize = Math.max(1, Math.round(stat.size / 1024))
+            if (stat.mtime > 0) {
+              nextTime = stat.mtime > 1000000000000 ? stat.mtime : stat.mtime * 1000
+            }
+          }
+        } catch (_) {}
+        updated.push({
+          key: item.key,
+          resourceName: item.resourceName,
+          fileName: item.fileName,
+          resourceSize: nextSize,
+          updateTime: nextTime
+        })
       }
-      else {
-        Xb_ToastUtil.showToast({ message: getResourceString($r('app.string.update_success'), this) })
-      }
-    } catch (e) {
-      this.isLoading = -1
-      this.isLoadingAll = false
-      console.error("updateGeoDateItem error", e)
-      Xb_ToastUtil.showToast({message: getResourceString($r('app.string.update_failed'), this) + (e.message ?? e)})
+      this.resourceListData = updated
+    } catch (err) {
+      hilog.warn(0xC020, 'Resources', `读取本地 Geo 资源信息失败: ${(err as Error)?.message ?? 'unknown'}`)
     }
   }
 
-  updateGeoDate() {
-    this.resourceListData.forEach(async (item, index) => {
-      await this.updateGeoDateItem(item)
-      this.updateTime(index)
-      this.theNumberUpdated++
-      if (index === this.resourceListData.length - 1) {
-        this.isRefreshing = false
+  private async markGeoFileUserUpdated(fileName: string): Promise<void> {
+    try {
+      const raw = await Xb_PreferenceUtil.get<string>('geo_user_updated_files', '[]')
+      const parsed = JSON.parse(raw) as string[]
+      const list = Array.isArray(parsed) ? parsed : []
+      if (!list.includes(fileName)) {
+        list.push(fileName)
+        await Xb_PreferenceUtil.put('geo_user_updated_files', JSON.stringify(list))
       }
-    })
+    } catch (_) {}
+  }
+
+  async updateGeoDateItem(item: ResourcesData, showToast: boolean = true): Promise<boolean> {
+    try {
+      const message = await ClashViewModel.updateGeoData(
+        item.resourceName,
+        item.fileName,
+      );
+      if (message != "") {
+        console.error("updateGeoDateItem ", message)
+        if (showToast) {
+          Xb_ToastUtil.showToast({ message: getResourceString($r('app.string.update_failed'), this) + " " + message })
+        }
+        return false
+      }
+      await this.markGeoFileUserUpdated(item.fileName)
+      await this.refreshDiskResourceStats()
+      if (showToast) {
+        Xb_ToastUtil.showToast({ message: getResourceString($r('app.string.update_success'), this) })
+      }
+      return true
+    } catch (e) {
+      console.error("updateGeoDateItem error", e)
+      if (showToast) {
+        Xb_ToastUtil.showToast({ message: getResourceString($r('app.string.update_failed'), this) + (e.message ?? e) })
+      }
+      return false
+    }
+  }
+
+  async updateGeoDate(): Promise<void> {
+    this.theNumberUpdated = 0
+    let succeeded = 0
+    let failed = 0
+    try {
+      for (let index = 0; index < this.resourceListData.length; index++) {
+        this.isLoading = index
+        const ok = await this.updateGeoDateItem(this.resourceListData[index], false)
+        if (ok) succeeded++
+        else failed++
+        this.theNumberUpdated = index + 1
+      }
+      if (failed === 0) {
+        Xb_ToastUtil.showToast({ message: getResourceString($r('app.string.update_success'), this) })
+      } else {
+        Xb_ToastUtil.showToast({ message: `资源更新完成：${succeeded} 成功，${failed} 失败` })
+      }
+    } finally {
+      this.isLoading = -1
+      this.isLoadingAll = false
+      this.isRefreshing = false
+    }
   }
 
   aboutToAppear(): void {
     this.resourceListData = JSON.parse(this.uiConfig.resourcesData)
+    void this.refreshDiskResourceStats()
   }
 
   aboutToDisappear(): void {
@@ -346,11 +410,10 @@ struct Resources {
                       }.ButtonStyle()
                       .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
                       .onClick(async () => {
+                        if (this.isLoading >= 0 || this.isLoadingAll) return
                         this.isON.toggleAnim = true
                         this.isLoading = index
-                        this.updateTime(index)
-                        // 资源更新处理
-                        await this.updateGeoDateItem(item)
+                        await this.updateGeoDateItem(item, true)
                         this.isLoading = -1
                       })
                     }

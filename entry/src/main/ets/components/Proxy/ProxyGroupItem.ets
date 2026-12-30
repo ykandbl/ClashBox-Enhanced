@@ -336,7 +336,9 @@ struct ProxyGroupItem {
 
   /** 日常体验测试完成后由 ViewModel 发布单调递增版本号，页面重建也能补做排序。 */
   onNodeQualitySortRevision(): void {
-    if (this.appConfig.proxySort === ProxySort.Experience) this.applySort()
+    if (this.appConfig.proxySort === ProxySort.Experience || this.appConfig.proxySort === ProxySort.Delay) {
+      this.applySort()
+    }
   }
 
   applySort(): void {
@@ -824,10 +826,8 @@ struct ProxyGroupItem {
         })
       MenuItem({ symbolStartIcon: startIconModifier3, content: '节点检测详情' })
         .onClick(() => this.showNodeDiagnostics(ProxyGroupItem.currentTouchProxyData))
-      MenuItem({ symbolStartIcon: qualityIconModifier, content: '单连接 · 大文件持续测速' })
+      MenuItem({ symbolStartIcon: qualityIconModifier, content: '单节点带宽测速' })
         .onClick(() => this.confirmPeakBandwidthTest(ProxyGroupItem.currentTouchProxyData, false))
-      MenuItem({ symbolStartIcon: startIconModifier2, content: '多连接 · 大文件持续测速' })
-        .onClick(() => this.confirmPeakBandwidthTest(ProxyGroupItem.currentTouchProxyData, true))
       // 暂时先屏蔽网站测速功能
       /* MenuItem({ symbolStartIcon: startIconModifier2, content: $r('app.string.Test_Speed') })
          .onClick(() => {

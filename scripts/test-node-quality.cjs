@@ -158,10 +158,9 @@ test('long-press actions bind an immutable node snapshot and identify it to the 
   const component = fs.readFileSync(path.join(root,
     'entry/src/main/ets/components/Proxy/ProxyGroupItem.ets'), 'utf8');
   assert.match(component, /currentTouchProxyData\s*=\s*this\.snapshotProxyItem\(item\)/);
-  assert.match(component, /content: '单连接 · 大文件持续测速'/);
-  assert.match(component, /content: '多连接 · 大文件持续测速'/);
+  assert.match(component, /content: '单节点带宽测速'/);
   assert.match(component, /confirmPeakBandwidthTest\(ProxyGroupItem\.currentTouchProxyData, false\)/);
-  assert.match(component, /confirmPeakBandwidthTest\(ProxyGroupItem\.currentTouchProxyData, true\)/);
+  assert.doesNotMatch(component, /多连接 · 大文件持续测速/);
   assert.doesNotMatch(component, /带宽 · 快速/);
   assert.doesNotMatch(component, /带宽 · 标准/);
   assert.doesNotMatch(component, /带宽 · 高精度/);
@@ -265,35 +264,22 @@ test('active modes require full sustained samples and never hard-code reliable',
   assert.match(group, /停止测速/);
 });
 
-test('proxy page exposes one daily-experience batch action and ranks fast adaptive tests', () => {
+test('proxy page exposes one lightweight batch delay test without confirmation popup', () => {
   const page = fs.readFileSync(path.join(root, 'entry/src/main/ets/pages/ProxyPage.ets'), 'utf8');
   const viewModel = fs.readFileSync(path.join(root,
     'entry/src/main/ets/entryability/ClashViewModel.ets'), 'utf8');
   assert.match(page, /experienceButton\(\)/);
   assert.doesNotMatch(page, /this\.delayButton\(\)|this\.qualityButton\(\)/);
   assert.match(page, /DailyExperienceBatchButton/);
-  assert.match(viewModel, /testDailyExperience[\s\S]*?measurementMode: NodeQualityMode = 'bandwidth_economy'/);
-  assert.match(viewModel, /candidatePoolLimit\s*=\s*Math\.max\(successLimit, Math\.min\(5, successLimit \+ 2\)\)/);
-  assert.match(viewModel, /selectQualityCandidates\(delays, candidatePoolLimit\)/);
-  assert.match(viewModel, /runNodeQualityBatchLocked\([\s\S]*?measurementMode, false, '快速实测', 25, 75, false, successLimit, 3\)/);
-  assert.match(viewModel, /successLimit: number = 0/);
-  assert.match(viewModel, /parallelism: number = 1/);
-  assert.match(viewModel, /Promise\.all\(currentItems\.map/);
-  assert.match(viewModel, /if \(successLimit > 0 && successful >= successLimit\) break/);
-  assert.match(viewModel, /candidates: results\.length/);
-  assert.match(viewModel, /commitDailyExperienceResults/);
-  assert.match(viewModel, /publishResults: boolean = true/);
-  assert.doesNotMatch(viewModel, /runNodeQualityBatchLocked\(profile, group, reachableItems,[\s\S]*?'stability', false, '筛'/);
-  assert.match(viewModel, /dailyExperienceScore/);
-  assert.match(viewModel, /experienceRank = index \+ 1/);
-  assert.match(page, /只重测失败/);
+  assert.match(page, /startQuickBatchDelayTest/);
+  assert.match(page, /测速完成：/);
+  assert.match(page, /stopRunningExperienceTest/);
+  assert.match(viewModel, /runQuickBatchDelayTest/);
+  assert.match(viewModel, /testAllDelay\(list, true, true\)/);
+  assert.match(viewModel, /clearFailedNodeQuality/);
+  assert.match(viewModel, /cancelDailyExperienceTest/);
   assert.doesNotMatch(page, /this\.needChangeSort\s*=\s*true/);
   assert.match(viewModel, /nodeQualitySortRevision/);
-  assert.match(viewModel, /config\.proxySort\s*=\s*ProxySort\.Experience/);
-  assert.match(page, /最多5个候选/);
-  assert.match(page, /快速测试完成/);
-  assert.match(page, /stopRunningExperienceTest/);
-  assert.match(viewModel, /cancelDailyExperienceTest/);
   const econ = NodeQualityService.fromCore('p', 1, 'g', 'fast-node', 'bandwidth_economy',
     'ok', '稳定', 95, 12, 100, 128.5, 24.3, 4096 * 1024, '', '', true, 8, 10);
   econ.experienceRank = 1;

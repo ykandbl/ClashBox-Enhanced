@@ -30,7 +30,11 @@ import { Xb_TabBarVertical, Xb_ToastUtil } from 'xb_components'
 import { NodeQualityResult } from '../common/utils/NodeQualityService'
 import { isImmersiveMaterialActive } from '../common/utils/ImmersiveMaterialUtil'
 import { NodeDelayResult } from '../common/utils/NodeDelayRunner'
-import { filterProxyItemsByQuery } from '../common/utils/NetworkSafeguardUtil'
+import {
+  extractQuickRegionFilters,
+  filterProxyItemsByQuery,
+  RegionFilterChip
+} from '../common/utils/NetworkSafeguardUtil'
 
 
 // 定义日志组件名
@@ -192,7 +196,7 @@ struct ProxyPage {
               Blank().height((this.isRolling && this.isSmallSquareScreen) ? this.heightTop : TAB_CONTENT_TITLE_HEIGHT)
             }
             if (this.isSearchExpanded && !this.isPXSecScreen) {
-              Row() {
+              Column({ space: 8 }) {
                 Row({ space: 8 }) {
                   SymbolGlyph($r('sys.symbol.magnifyingglass'))
                     .fontSize(18)
@@ -227,6 +231,47 @@ struct ProxyPage {
                 .padding({ left: 12, right: 12 })
                 .borderRadius(21)
                 .backgroundColor($r('app.color.container_background'))
+
+                if (this.currentGroupRegionChips().length > 0) {
+                  Scroll() {
+                    Row({ space: 6 }) {
+                      Text('全部')
+                        .fontSize(12)
+                        .fontWeight(this.proxySearchKeyword.trim().length === 0 ? FontWeight.Medium : FontWeight.Normal)
+                        .fontColor(this.proxySearchKeyword.trim().length === 0 ? Color.White : $r('sys.color.font_secondary'))
+                        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                        .borderRadius(14)
+                        .backgroundColor(this.proxySearchKeyword.trim().length === 0 ?
+                          this.icon_emphasize : $r('app.color.container_background'))
+                        .onClick(() => {
+                          this.proxySearchKeyword = ''
+                        })
+                      ForEach(this.currentGroupRegionChips(), (chip: RegionFilterChip) => {
+                        Text(`${chip.label} ${chip.count}`)
+                          .fontSize(12)
+                          .fontWeight(this.proxySearchKeyword.trim().toLowerCase() === chip.query.toLowerCase() ?
+                            FontWeight.Medium : FontWeight.Normal)
+                          .fontColor(this.proxySearchKeyword.trim().toLowerCase() === chip.query.toLowerCase() ?
+                            Color.White : $r('sys.color.font_secondary'))
+                          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                          .borderRadius(14)
+                          .backgroundColor(this.proxySearchKeyword.trim().toLowerCase() === chip.query.toLowerCase() ?
+                            this.icon_emphasize : $r('app.color.container_background'))
+                          .onClick(() => {
+                            if (this.proxySearchKeyword.trim().toLowerCase() === chip.query.toLowerCase()) {
+                              this.proxySearchKeyword = ''
+                            } else {
+                              this.proxySearchKeyword = chip.query
+                            }
+                          })
+                      }, (chip: RegionFilterChip) => `${chip.label}_${chip.count}`)
+                    }
+                    .padding({ right: 4 })
+                  }
+                  .scrollable(ScrollDirection.Horizontal)
+                  .scrollBar(BarState.Off)
+                  .width('100%')
+                }
               }
               .width('100%')
               .padding({
@@ -512,12 +557,12 @@ struct ProxyPage {
       if (this.nodeQualityTestRunning || this.nodeDelayBatchRunning) {
         void this.stopRunningExperienceTest()
       } else {
-        this.confirmDailyExperienceTest()
+        void this.startQuickBatchDelayTest()
       }
     })
     .id('DailyExperienceBatchButton')
     .accessibilityText(this.nodeQualityTestRunning || this.nodeDelayBatchRunning ?
-      `日常体验测试中 ${this.nodeQualityTestProgress}，点击停止` : '一键测试并按日常体验推荐节点')
+      `测速中 ${this.compactExperienceProgress()}，点击停止` : '一键延迟测速')
   }
 
   private currentGroupMatchBadge(): string {
@@ -527,12 +572,21 @@ struct ProxyPage {
     return `${matched}/${items.length}`
   }
 
+  private currentGroupRegionChips(): RegionFilterChip[] {
+    const group = this.proxyGroups.getData(this.currentProxyIndex)
+    const items = (group?.proxies as ProxyItem[] | undefined) ?? []
+    return extractQuickRegionFilters(items, 8)
+  }
+
   private compactExperienceProgress(): string {
+    if (this.nodeDelayBatchRunning) {
+      return this.nodeDelayBatchProgress ? `测速 ${this.nodeDelayBatchProgress}` : '测速中'
+    }
     const raw = this.nodeQualityTestRunning ? this.nodeQualityTestProgress : this.nodeDelayBatchProgress
     if (!raw) return '测速中'
     const parts = raw.split(' · ')
     if (parts.length >= 2) {
-      return parts[0].replace('连通性', '初筛').replace('快速实测', '精测')
+      return parts[0].replace('连通性', '测速').replace('快速实测', '测速')
     }
     return raw.length > 12 ? raw.substring(0, 12) : raw
   }
@@ -542,7 +596,8 @@ struct ProxyPage {
     Xb_ToastUtil.showToast({ message: '已停止测速', duration: 2000 })
   }
 
-  private confirmDailyExperienceTest(): void {
+  /** 一键延迟测速：点击直接并发测全组节点延迟，逐个实时刷新结果，不弹确认框、不跑额外带宽精测。 */
+  private async startQuickBatchDelayTest(): Promise<void> {
     if (this.nodeQualityTestRunning || this.nodeDelayBatchRunning) return
     if (!ClashViewModel.vpnStarted) {
       Xb_ToastUtil.showToast({ message: '请先启动VPN' })
@@ -553,80 +608,33 @@ struct ProxyPage {
       Xb_ToastUtil.showToast({ message: '当前分组尚未加载完成' })
       return
     }
-    const failedCount = ClashViewModel.getFailedDelayItems(group.proxies as ProxyItem[]).length
-    if (failedCount > 0) {
-      this.getUIContext().showAlertDialog({
-        title: '快速测速',
-        message: '并发初筛全部节点，并对延迟最低的最多5个候选轻量测速推荐（消耗少量流量，测速中点击胶囊可随时停止）。',
-        autoCancel: true,
-        alignment: DialogAlignment.Center,
-        buttonDirection: DialogButtonDirection.VERTICAL,
-        buttons: [
-          {
-            value: '开始体验测试',
-            fontColor: this.icon_emphasize,
-            action: async () => await this.runDailyExperienceTest(group)
-          },
-          {
-            value: `只重测失败(${failedCount})`,
-            action: async () => await this.runFailedDelayTest(group)
-          },
-          {
-            value: '取消',
-            fontColor: $r('sys.color.font_secondary'),
-            action: () => {}
-          }
-        ]
-      })
-      return
-    }
-    Xb_ToastUtil.showAlertDialog({
-      title: '快速测速',
-      message: '并发初筛全部节点，并对延迟最低的最多5个候选轻量测速推荐（消耗少量流量，测速中点击胶囊可随时停止）。',
-      primaryButton: { value: '取消', action: () => {} },
-      secondaryButton: {
-        value: '开始体验测试',
-        action: async () => await this.runDailyExperienceTest(group)
-      }
-    })
-  }
-
-  private async runFailedDelayTest(group: ProxyGroup): Promise<void> {
-    const previous = ClashViewModel.getFailedDelayItems(group.proxies as ProxyItem[]).length
-    const results = await ClashViewModel.retestFailedDelays(group.proxies as ProxyItem[])
-    const recovered = results.filter((item: NodeDelayResult): boolean => item.status === 'ok').length
-    const remaining = results.filter((item: NodeDelayResult): boolean => item.status === 'failed').length
-    Xb_ToastUtil.showToast({
-      message: previous === 0 ? '当前没有失败节点' :
-        `失败节点复核完成：${recovered}个恢复，${remaining}个主备源仍失败`,
-      duration: 4000
-    })
-  }
-
-  private async runDailyExperienceTest(group: ProxyGroup): Promise<void> {
-    if (!this.currentProfile) return
     try {
-      const batch = await ClashViewModel.testDailyExperience(this.currentProfile,
-        group, group.proxies as ProxyItem[], 3)
-      const succeeded = batch.results.filter((item: NodeQualityResult): boolean => item.status === 'ok').length
+      const results = await ClashViewModel.runQuickBatchDelayTest(
+        this.currentProfile, group, group.proxies as ProxyItem[])
+      const okResults = results.filter((item: NodeDelayResult): boolean => item.status === 'ok')
+      if (results.length === 0) {
+        Xb_ToastUtil.showToast({ message: '当前分组暂无可测节点', duration: 2000 })
+        return
+      }
+      if (okResults.length === 0) {
+        Xb_ToastUtil.showToast({
+          message: `测速完成：0/${results.length} 可用，请检查当前网络或订阅节点`,
+          duration: 3000
+        })
+        return
+      }
+      const fastest = okResults.reduce((best: number, item: NodeDelayResult): number =>
+        Math.min(best, item.delay), okResults[0].delay)
       Xb_ToastUtil.showToast({
-        message: batch.candidates === 0 ? '没有可用的候选节点' :
-          `快速测试完成：可达${batch.screeningSucceeded ?? 0}/${batch.screened ?? 0}，` +
-          `精测${succeeded}/${batch.candidates}，` +
-          `推荐 ${batch.ranked ?? 0} 个节点；本次约 ${this.testTrafficText(batch.transferredBytes)}`,
-        duration: 4000
+        message: `测速完成：${okResults.length}/${results.length} 可用，最快 ${fastest}ms`,
+        duration: 2500
       })
     } catch (error) {
-      const msg = (error as Error).message || '日常体验测试失败'
+      const msg = (error as Error).message || '延迟测速失败'
       if (msg !== '测速已停止') {
-        Xb_ToastUtil.showToast({ message: msg, duration: 3000 })
+        Xb_ToastUtil.showToast({ message: msg, duration: 2500 })
       }
     }
-  }
-
-  private testTrafficText(bytes: number): string {
-    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KiB`
-    return `${Math.round(bytes / 1024 / 1024 * 100) / 100} MiB`
   }
   // 开始按钮
   @Builder

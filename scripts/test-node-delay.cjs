@@ -129,6 +129,20 @@ test('batch probes keep settled numbers until the whole batch is committed', asy
   assert.equal(published.length, 2);
 });
 
+test('streamPublish updates each node card immediately as its delay finishes', async () => {
+  const published = [];
+  const service = new NodeDelayRunner(async name => {
+    await pause();
+    return {value: name === 'fast' ? 88 : 260};
+  }, result => published.push(result), () => {});
+  const batch = await service.testAll(['fast', 'slow'], true, true);
+  assert.equal(batch.length, 2);
+  const settled = published.filter(r => r.status === 'ok');
+  assert.equal(settled.length, 2);
+  assert.equal(service.results.get('fast').delay, 88);
+  assert.equal(service.results.get('slow').delay, 260);
+});
+
 const base = load('entry/src/main/ets/common/datasources/BaseDataSource.ets');
 const data = load('entry/src/main/ets/common/datasources/ProxyData.ets', {'./BaseDataSource':base});
 test('delay sorting swaps stable items without clearing/reloading or mutating source order', () => {

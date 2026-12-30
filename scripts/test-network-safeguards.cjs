@@ -269,4 +269,37 @@ test('sumReleaseDownloads and parseShieldsDownloadCount compute real total relea
   assert.equal(releaseHelper.parseShieldsDownloadCount('{"message":"invalid"}'), '');
 });
 
+test('extractQuickRegionFilters returns sorted region chips present in current group', () => {
+  const nodes = [
+    { name: '🇭🇰 香港 BGP 1', type: 'Trojan' },
+    { name: '🇭🇰 香港 BGP 2', type: 'Trojan' },
+    { name: '🇺🇸 美国专线 1', type: 'Trojan' },
+    { name: '🇺🇸 美国专线 2', type: 'Trojan' },
+    { name: '🇺🇸 美国专线 3', type: 'Trojan' },
+    { name: 'JP-Tokyo-01', type: 'Vmess' }
+  ];
+  const chips = safeguard.extractQuickRegionFilters(nodes, 8);
+  assert.equal(chips.length, 3);
+  assert.equal(chips[0].label, '美国');
+  assert.equal(chips[0].query, '美国');
+  assert.equal(chips[0].count, 3);
+  assert.equal(chips[1].label, '香港');
+  assert.equal(chips[1].count, 2);
+  assert.equal(chips[2].label, '日本');
+  assert.equal(chips[2].query, 'JP');
+  assert.equal(chips[2].count, 1);
+  // Every generated chip query must actually match filterProxyItemsByQuery
+  for (const chip of chips) {
+    assert.ok(safeguard.filterProxyItemsByQuery(nodes, chip.query).length >= 1);
+  }
+});
+
+test('shouldSyncBundledGeoFile skips normal cold starts and preserves user-updated Geo files', () => {
+  assert.equal(safeguard.shouldSyncBundledGeoFile(false, 0, 2020200, 2020200, false), true);
+  assert.equal(safeguard.shouldSyncBundledGeoFile(true, 0, 2020200, 2020200, false), true);
+  assert.equal(safeguard.shouldSyncBundledGeoFile(true, 8595934, 2020200, 2020200, false), false);
+  assert.equal(safeguard.shouldSyncBundledGeoFile(true, 8595934, 2020100, 2020200, false), true);
+  assert.equal(safeguard.shouldSyncBundledGeoFile(true, 8595934, 2020100, 2020200, true), false);
+});
+
 console.log(`All ${passed} network safeguard tests passed.`);

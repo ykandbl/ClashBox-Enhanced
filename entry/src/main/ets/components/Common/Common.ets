@@ -695,7 +695,7 @@ export struct AppUpdateCustomDialog {
               this.close()
               this.later()
             })
-          Button('分享去签名')
+          Button('分享安装包')
             .fontColor(Color.White)
             .backgroundColor(this.icon_emphasize)
             .layoutWeight(1)

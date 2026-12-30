@@ -30,28 +30,44 @@ export class ConnectItemDataSource extends BaseDataSource<ConnectionInfo> {
   public pushData(data: ConnectionInfo[]): void {
     this.dataArray = data
     // 缓存数组
-    this.lastDataArray = this.dataArray
-    this.notifyDataAdd(this.dataArray.length - 1)
+    this.lastDataArray = data
+    this.notifyDataReload()
   }
 
   public searchData(keyword: string) {
-    this.dataArray = universalSearch(this.dataArray, keyword, {
-      fields: [
-        'metadata.network',
-        'metadata.host',
-        'metadata.destinationIP',
-      ],
-      matchMode: 'all'
+    const normalized = keyword.trim().toLowerCase()
+    if (!normalized) {
+      this.restoreData()
+      return
+    }
+    const tokens = normalized.split(/\s+/).filter((t: string): boolean => t.length > 0)
+    const source = this.lastDataArray
+    this.dataArray = source.filter((item: ConnectionInfo): boolean => {
+      const m = item.metadata
+      const haystack = [
+        m?.network ?? '',
+        m?.host ?? '',
+        m?.sniffHost ?? '',
+        m?.remoteDestination ?? '',
+        m?.destinationIP ?? '',
+        m?.process ?? '',
+        item.rule ?? '',
+        (item.chains ?? []).join(' ')
+      ].join(' ').toLowerCase()
+      return tokens.every((token: string): boolean => haystack.indexOf(token) >= 0)
     })
+    this.notifyDataReload()
   }
 
   public restoreData() {
     this.dataArray = this.lastDataArray
+    this.notifyDataReload()
   }
 
   // 删除全部数据
   public clear(): void {
     this.empty()
+    this.lastDataArray = []
     this.refresh()
   }
 

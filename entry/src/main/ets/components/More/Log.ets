@@ -12,6 +12,20 @@ import { customAnimationUtil } from "../../common/utils/Animation"
 import { hilog } from "@kit.PerformanceAnalysisKit"
 import { universalSearch } from "../../common/utils/SmartSearchUtil"
 import { NeedClearMoreStack, PageMargin } from "../../common/breakpoint/BreakPoint"
+import { Xb_Copy } from "xb_components/src/main/ets/utils/ClipBoardUtil"
+import { Xb_ToastUtil } from "xb_components"
+
+interface LogFilterChip {
+  key: string
+  label: string
+}
+
+const LOG_FILTER_CHIPS: LogFilterChip[] = [
+  { key: 'all', label: '全部' },
+  { key: 'info', label: 'Info' },
+  { key: 'warning', label: 'Warn' },
+  { key: 'error', label: 'Error' }
+]
 
 @Builder
 export function LogBuilder(name: string, param: Object){
@@ -29,9 +43,10 @@ struct Log {
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
 
   @Consume('icon_emphasize') icon_emphasize: ResourceColor
-  @Consume @Watch('searchLogs') searchText: string
-  @State lastLogListData: Array<LogData> = []
-  // 数据（数据本体在Index）
+  @Consume searchText: string
+  // 页面本地级别筛选：'all' | 'info' | 'warning' | 'error'，不污染内核 clashConfig['log-level']
+  @State selectedLogFilter: string = 'all'
+  // 数据（数据本体在Index，本页只读不覆写）
   @Consume logListData: Array<LogData>
 
   // 高度断点
@@ -41,7 +56,7 @@ struct Log {
   @StorageProp('topRectHeight') topRectHeight: number = 0
   @State filterChecked: number = 0
 
-  @Consume @Watch('loglist') isSearching: boolean
+  @Consume isSearching: boolean
   // 临时名称正序变量
   @State theSortNameUp: boolean = false
   @State EnableLogger: boolean = false
@@ -83,14 +98,39 @@ struct Log {
           } else if (this.logListData.length === 0) {
             Nothing({ name: $r('app.string.Log') })
           } else {
+            Row({ space: 6 }) {
+              ForEach(LOG_FILTER_CHIPS, (chip: LogFilterChip) => {
+                Text(chip.label)
+                  .fontSize(12)
+                  .fontWeight(this.selectedLogFilter === chip.key ? FontWeight.Medium : FontWeight.Normal)
+                  .fontColor(this.selectedLogFilter === chip.key ? Color.White : $r('sys.color.font_secondary'))
+                  .padding({ left: 11, right: 11, top: 5, bottom: 5 })
+                  .borderRadius(14)
+                  .backgroundColor(this.selectedLogFilter === chip.key ?
+                    this.icon_emphasize : $r('app.color.container_background'))
+                  .onClick(() => {
+                    this.selectedLogFilter = chip.key
+                  })
+              }, (chip: LogFilterChip) => chip.key)
+              Blank()
+              Text(`${this.visibleLogs().length} 条`)
+                .fontSize(12)
+                .fontColor($r('sys.color.font_tertiary'))
+            }
+            .width('100%')
+            .padding({
+              left: PageMargin(this.widthBp, this.heightBp),
+              right: PageMargin(this.widthBp, this.heightBp),
+              bottom: 8
+            })
             Scroll() {
               List({ space: 10 }) {
-                ForEach(this.sortedLogs(this.uiConfig.LogSortTime === 0, this.clashConfig?.["log-level"] ?? LogLevel.Debug), (item: LogData, index: number) => {
+                ForEach(this.visibleLogs(), (item: LogData, index: number) => {
                   ListItem() {
                     if (item.logSkip) {
                       // 需要跳转详情
                       skipRowList({
-                        title: `Info ${timestampToDateTime(item.logTime * 1000)}`,
+                        title: `${item.logType} ${timestampToDateTime(item.logTime * 1000)}`,
                         subtitle: `${item.LogDetails}`,
                         tips: this.logTipsBuilder
                       }).onClick(() => {
@@ -102,19 +142,21 @@ struct Log {
                         }
                       })
                     } else {
-                      // 无跳转
+                      // 无跳转：点击直接复制日志内容
                       Row() {
                         Column() {
                           Text(`${item.logType} ${timestampToDateTime(item.logTime * 1000)}`)
                             .fontWeight(FontWeight.Medium)
-                            .fontColor(item.logType === LogLevel.Error ? Color.Red : icon_primary)
-                            .fontSize(16)
+                            .fontColor(item.logType === LogLevel.Error ? Color.Red :
+                              (item.logType === LogLevel.Warning ? '#D97706' : icon_primary))
+                            .fontSize(15)
                           Text(`${item.LogDetails}`)
                             .fontWeight(FontWeight.Normal)
                             .textOverflow({ overflow: TextOverflow.Ellipsis })
-                            .maxLines(1)
+                            .maxLines(2)
                             .margin({ top: 2 })
-                            .fontSize(14)
+                            .fontSize(13)
+                            .fontColor($r('sys.color.font_secondary'))
                         }.layoutWeight(1)
                         .alignItems(HorizontalAlign.Start)
                       }
@@ -123,6 +165,10 @@ struct Log {
                       .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
                       .backgroundColor($r('app.color.container_background'))
                       .padding(12)
+                      .onClick(() => {
+                        Xb_Copy(`[${item.logType}] ${timestampToDateTime(item.logTime * 1000)} ${item.LogDetails}`)
+                        Xb_ToastUtil.showToast({ message: '已复制日志', duration: 1500 })
+                      })
                     }
                   }.width('100%')
                   .transition(customAnimationUtil.isScaleTranFast(index, this.uiConfig))
@@ -194,49 +240,29 @@ struct Log {
   }
 
   aboutToAppear(): void {
-    // 缓存日志
-    this.lastLogListData = this.logListData
   }
 
-  // 日志排序
-  sortedLogs( time: boolean, level:LogLevel){
-    let logs = this.logListData;
-    if (time) {
-      logs = this.logListData.sort((a,b)=> b.logTime - a.logTime)
-    } else {
-      logs = this.logListData.sort((a,b)=> a.logTime - b.logTime)
+  /** 只读计算视图：按时间排序 + 级别筛选 + 关键词搜索，永不原地修改全局 logListData。 */
+  private visibleLogs(): Array<LogData> {
+    const desc = this.uiConfig.LogSortTime === 0
+    let logs = this.logListData.slice()
+    logs.sort((a: LogData, b: LogData): number => desc ? (b.logTime - a.logTime) : (a.logTime - b.logTime))
+    if (this.selectedLogFilter === 'info') {
+      logs = logs.filter((l: LogData): boolean => l.logType === LogLevel.Info)
+    } else if (this.selectedLogFilter === 'warning') {
+      logs = logs.filter((l: LogData): boolean => l.logType === LogLevel.Warning)
+    } else if (this.selectedLogFilter === 'error') {
+      logs = logs.filter((l: LogData): boolean => l.logType === LogLevel.Error)
     }
-    if(level !== LogLevel.Debug){
-      return logs.filter((l)=> l.logType == level );
+    const keyword = this.isSearching ? this.searchText.trim().toLowerCase() : ''
+    if (keyword.length > 0) {
+      const tokens = keyword.split(/\s+/).filter((t: string): boolean => t.length > 0)
+      logs = logs.filter((l: LogData): boolean => {
+        const hay = `${l.logType} ${l.LogDetails}`.toLowerCase()
+        return tokens.every((token: string): boolean => hay.indexOf(token) >= 0)
+      })
     }
-    return logs;
-  }
-
-  loglist() {
-    if (this.isSearching) {
-      if (this.searchText === '') {
-        return
-      }
-    } else {
-    // 如果不在搜索，还原日志列表
-    this.logListData = this.lastLogListData
-    }
-  }
-
- // 日志搜索
- searchLogs(keyword: string) {
-   hilog.info(0xFF00, 'Log', `#smartsearchLogs 搜索文本：${this.searchText}`)
-   keyword = this.searchText
-   if (keyword !== '') {
-     hilog.info(0xFF00, 'Log', `#smartsearchLogs 开始搜索，搜索文本：${this.searchText}`)
-     this.logListData = universalSearch(this.logListData, keyword, {
-       fields: ['LogDetails']
-     })
-   } else {
-     hilog.info(0xFF00, 'Log', `#smartsearchLogs 空搜索文本：${this.searchText}`)
-     // 空文本恢复数据
-     this.logListData = this.lastLogListData
-   }
+    return logs
   }
 
   @Builder
@@ -303,31 +329,31 @@ struct Log {
         .contentFont({ weight: FontWeight.Bold })
       MenuItem({
         content: $r('app.string.not_filter'),
-        symbolEndIcon: this.clashConfig["log-level"] === LogLevel.Debug ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined
+        symbolEndIcon: this.selectedLogFilter === 'all' ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined
       })
         .onClick(() => {
-          this.clashConfig["log-level"] = LogLevel.Debug
+          this.selectedLogFilter = 'all'
         })
       MenuItem({
         content: $r('app.string.information_only'),
-        symbolEndIcon: this.clashConfig["log-level"] === LogLevel.Info  ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined
+        symbolEndIcon: this.selectedLogFilter === 'info' ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined
       })
         .onClick(() => {
-          this.clashConfig["log-level"] = LogLevel.Info
+          this.selectedLogFilter = 'info'
         })
       MenuItem({
         content: $r('app.string.warning_only'),
-        symbolEndIcon: this.clashConfig["log-level"] === LogLevel.Warning ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined
+        symbolEndIcon: this.selectedLogFilter === 'warning' ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined
       })
         .onClick(() => {
-          this.clashConfig["log-level"] = LogLevel.Warning
+          this.selectedLogFilter = 'warning'
         })
       MenuItem({
         content: $r('app.string.error_only'),
-        symbolEndIcon: this.clashConfig["log-level"] === LogLevel.Error ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined
+        symbolEndIcon: this.selectedLogFilter === 'error' ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined
       })
         .onClick(() => {
-          this.clashConfig["log-level"] = LogLevel.Error
+          this.selectedLogFilter = 'error'
         })
     }
   }
