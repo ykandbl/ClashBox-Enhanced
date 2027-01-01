@@ -18,7 +18,8 @@ import { UIConfig } from "../../entryability/AppState";
 import { customAnimationUtil } from "../../common/utils/Animation";
 import { NavigationListPadding } from "../../common/breakpoint/BreakPoint";
 import { ConfigData } from "../../common/entity/PageArgumentEntity";
-import { scanCore, scanBarcode } from '@kit.ScanKit'; // 导入默认界面扫码
+import { scanCore, scanBarcode, detectBarcode } from '@kit.ScanKit'; // 导入默认界面扫码与图库识码
+import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { Xb_ToastUtil } from "xb_components";
 import SubscriptionCompatibilityService from "../../common/utils/SubscriptionCompatibilityService";
@@ -60,8 +61,16 @@ export struct ConfigAdd {
     {
       symbolStart: $r('sys.symbol.qrcode'),
       text: $r('app.string.import_from_QR_code'),
-      subtitle: '扫描订阅二维码快速填充链接',
+      subtitle: '相机扫描订阅二维码快速填充链接',
       navPathStackName: RouteName.IMPORT_CONFIG_FROM_QR_CODE,
+      isExperimentalFunction: false,
+      symbolEnd: $r('sys.symbol.chevron_right')
+    },
+    {
+      symbolStart: $r('sys.symbol.picture'),
+      text: '从相册识码导入',
+      subtitle: '选择相册中的订阅二维码图片自动识别链接',
+      navPathStackName: undefined,
       isExperimentalFunction: false,
       symbolEnd: $r('sys.symbol.chevron_right')
     },
@@ -192,6 +201,8 @@ export struct ConfigAdd {
               hilog.info(0xC020, componentName, `#ListItem#onClick(): NavPathStack.pushDestinationByName(${item?.navPathStackName}, null})`)
               if (item.navPathStackName === RouteName.IMPORT_CONFIG_FROM_QR_CODE) {
                 this.importFromQR()
+              } else if (item.navPathStackName === undefined) {
+                void this.importFromAlbumQR()
               } else {
                 const params: ConfigData = {
                   configId: 'new',
@@ -307,40 +318,84 @@ export struct ConfigAdd {
                 `Failed to get ScanResult by callback with options. Code: ${error.code}, message: ${error.message}`);
               return;
             }
-            // 解析码值结果跳转应用服务页
-            const originalUrl = result.originalValue;
-            hilog.info(0x0001, '[Scan CPSample]', `Succeeded in getting QR import data, length=${originalUrl.length}`);
-            let newUrl = ""
-            let configName = ""
-            // AppLinking 处理
-            if (originalUrl.startsWith(APP_LINKING)) {
-              const params= originalUrl.split("?configUrl=")[1].split("&configName=");
-              newUrl = params[0]
-              configName = params[1]
-            } else {
-              newUrl = this.processUrlByQueryIdentifier(originalUrl)
-            }
-
-            hilog.info(0x0001, '[Scan CPSample]', `Succeeded in processing QR import data, urlLength=${newUrl.length}`);
-            const params: ConfigData = {
-              configId: 'newQR',
-              isNewConfig: true,
-              configName,
-              configUrl: newUrl,
-              disableUpdate: false,
-              isConfigAutoUpdate: false,
-              lastUpdateDateTime: 0,
-              updateTime: 0,
-            }
-            this.configAddPageInfos.pushPathByName('ImportConfigFromURL', params, true)
+            this.handleScannedQrContent(result.originalValue)
           })
       } else {
+        Xb_ToastUtil.showToast({ message: '当前设备不支持扫码能力，请改用剪贴板或链接导入', duration: 2200 })
         hilog.error(0x0001, '[Scan CPSample]',
           `Failed to get ScanResult by callback with options, because unsupported SystemCapability.`);
       }
     } catch (error) {
       hilog.error(0x0001, '[Scan CPSample]',
         `Failed to start the scanning service. Code:${error.code}, message: ${error.message}`);
+    }
+  }
+
+  private handleScannedQrContent(originalUrl: string): void {
+    const raw = (originalUrl ?? '').trim()
+    if (!raw) {
+      Xb_ToastUtil.showToast({ message: '二维码内容为空', duration: 1800 })
+      return
+    }
+    let newUrl = ''
+    let configName = ''
+    if (raw.startsWith(APP_LINKING)) {
+      const queryPart = raw.split('?configUrl=')[1] ?? ''
+      const splitParts = queryPart.split('&configName=')
+      newUrl = decodeURIComponent(splitParts[0] ?? '')
+      configName = decodeURIComponent(splitParts[1] ?? '')
+    } else {
+      const extracted = SubscriptionCompatibilityService.extractSubscriptionFromClipboardText(raw)
+      if (extracted) {
+        newUrl = extracted.url
+        configName = extracted.name
+      } else {
+        newUrl = this.processUrlByQueryIdentifier(raw)
+      }
+    }
+    const params: ConfigData = {
+      configId: 'newQR',
+      isNewConfig: true,
+      configName,
+      configUrl: newUrl,
+      disableUpdate: false,
+      isConfigAutoUpdate: false,
+      lastUpdateDateTime: 0,
+      updateTime: 0,
+    }
+    this.configAddPageInfos.pushPathByName('ImportConfigFromURL', params, true)
+  }
+
+  private async importFromAlbumQR(): Promise<void> {
+    if (!canIUse('SystemCapability.Multimedia.Scan.ScanBarcode')) {
+      Xb_ToastUtil.showToast({ message: '当前设备不支持相册识码，请使用链接或剪贴板导入', duration: 2200 })
+      return
+    }
+    try {
+      const photoPicker = new photoAccessHelper.PhotoViewPicker()
+      const selectOptions = new photoAccessHelper.PhotoSelectOptions()
+      selectOptions.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE
+      selectOptions.maxSelectNumber = 1
+      const selectResult = await photoPicker.select(selectOptions)
+      const uri = selectResult?.photoUris?.[0] ?? ''
+      if (!uri) return
+
+      const inputImage: detectBarcode.InputImage = { uri: uri }
+      const options: scanBarcode.ScanOptions = {
+        scanTypes: [scanCore.ScanType.ALL],
+        enableMultiMode: false,
+        enableAlbum: false
+      }
+      const results = await detectBarcode.decode(inputImage, options)
+      if (!results || results.length === 0 || !results[0]?.originalValue) {
+        Xb_ToastUtil.showToast({ message: '未在该图片中识别到订阅二维码', duration: 2200 })
+        return
+      }
+      this.handleScannedQrContent(results[0].originalValue)
+    } catch (err) {
+      const error = err as BusinessError
+      hilog.warn(0xC020, componentName, `相册识码失败 code=${error.code}, msg=${error.message}`)
+      Xb_ToastUtil.showToast({ message: '相册识码失败，请确认图片包含清晰二维码', duration: 2200 })
     }
   }
 

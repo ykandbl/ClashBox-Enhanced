@@ -1,6 +1,13 @@
 {
   "apiType": "stageMode",
   "buildOption": {
+    "arkOptions": {
+      "runtimeOnly": {
+        "sources": [
+          "./src/main/ets/common/utils/ImmersiveMaterialApi26.ets"
+        ]
+      }
+    }
   },
   "buildOptionSet": [
     {

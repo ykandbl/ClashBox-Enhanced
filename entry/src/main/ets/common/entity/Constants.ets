@@ -387,6 +387,9 @@ export const ListMoreData = (): moreData[] => {
     new moreData($r('sys.symbol.swap'), 'connect', $r('app.string.Connect'), '', 0, false),
     new moreData($r('sys.symbol.pencil_line'), 'overwrite', $r('app.string.Overwrite'), '', 0, false),
     new moreData($r('sys.symbol.list_bullet'), 'active_rules', '分流规则', '查看与搜索当前生效的路由规则', 0, false),
+    new moreData($r('sys.symbol.checkmark_shield'), 'rule_test', '规则匹配测试', '输入域名或 IP 查看命中规则与最终出站', 0, false),
+    new moreData($r('sys.symbol.worldclock_badge_checkmark'), 'service_unlock', '流媒体与 AI 解锁', '检测 ChatGPT、Claude、Gemini、Netflix 等地区解锁', 0, false),
+    new moreData($r('sys.symbol.mobiledata'), 'traffic_stats', '流量统计', '按今日、7 天与 30 天查看趋势和域名排行', 0, false),
     new moreData($r('sys.symbol.bolt_filled_on_circle'), 'access_control', $r('app.string.access_control'), '', 0, false),
     new moreData($r('sys.symbol.clean_fill'), 'QueryIP', $r('app.string.query_ip_region'), $r('app.string.query_ip_region_Subtitle'), 0, false),
   ]
@@ -401,6 +404,7 @@ export const ListOverwriteData = (): moreData[] => {
     new moreData($r('sys.symbol.worldclock'), 'Network', $r('app.string.Network'), '', 0, false),
     new moreData($r('sys.symbol.externaldrive_fill_3'), 'DNS', $r('app.string.DNS'), '', 0, false),
     new moreData($r('sys.symbol.list_bullet'), 'RuleTemplates', '自定义规则模板', '管理运行时注入的分流规则', 0, false),
+    new moreData($r('sys.symbol.doc_text_fill'), 'JsOverride', 'JS 覆写脚本', '使用 main(config) 动态修改订阅与分流规则', 0, false),
     new moreData($r('sys.symbol.clean_fill'), 'default', $r('app.string.Reset_overwrite_settings'), $r('app.string.Reset_overwrite_settings_subtitle'), 0, false),
   ]
   return result
@@ -599,6 +603,7 @@ export const SettingsListItem = (): settingsData[] => {
     new settingsData($r('sys.symbol.translate_c2e'), 'Language', $r('app.string.Language'), '', $r('app.string.Language_Subtitle'), false),
     new settingsData($r('sys.symbol.brush_fill'), 'Appearance', $r('app.string.Appearance'), $r('app.string.AppearanceSubtitle'), '', false),
     new settingsData($r('sys.symbol.externaldrive_fill'), 'Backup', $r('app.string.Backup_Recovery'), $r('app.string.backup_restore_subtitle'), '', false),
+    new settingsData($r('sys.symbol.lock_filled_arrow_counterclockwise'), 'Backgrounder', '后台保活', '长时任务状态、画中画保活与防杀后台设置', '', false),
     new settingsData($r('sys.symbol.ellipsis_message_fill'), 'Notice', $r('app.string.Notice'), $r('app.string.subtitle'), '', false),
     new settingsData($r('sys.symbol.network_acceleration'), 'RuntimeDiagnostics', $r('app.string.runtime_diagnostics'), $r('app.string.runtime_diagnostics_subtitle'), '', false),
     new settingsData($r('sys.symbol.externaldrive_fill_3'), 'WipeData', $r('app.string.data_management'), $r('app.string.data_management_subtitle'), '', false),
@@ -771,7 +776,7 @@ export interface CollaboratorsListItemProp {
  * 协作者名单列表
  */
 export const CollaboratorsList: CollaboratorsListItemProp[] = [
-  { title: 'BaiLe', subtitle: $r('app.string.current_maintainer'), contact: 'GitHub', sign: 0, link: 'https://github.com/ykandbl', image: $rawfile('ykandbl.png')},
+  { title: 'ykandbl', subtitle: $r('app.string.current_maintainer'), contact: 'GitHub', sign: 0, link: 'https://github.com/ykandbl', image: $rawfile('ykandbl.png')},
   { title: 'mihomo', subtitle: $r('app.string.mihomo_subtitle'), contact: 'Github', sign: 0, link: 'https://github.com/MetaCubeX/mihomo', image: $rawfile('mihomo.png')},
   { title: 'FlClash', subtitle: $r('app.string.flclash_subtitle'), contact: 'Github', sign: 0, link: 'https://github.com/chen08209/FlClash', image: $rawfile('FlClash.svg')},
   { title: '恩临大帝', subtitle: $r('app.string.FrondEnd_Development'), contact: $r('app.string.Email'), sign: 1, link: 'mailto:ealion@outlook.com?subject=联系&body=你的内容...', image: $rawfile('enlin.png')},

@@ -35,6 +35,8 @@ import BuildProfile from 'BuildProfile';
 import { accessControlRdb } from '../common/datasources/AccessControlRdb';
 import { connection } from '@kit.NetworkKit';
 import { RuleTemplateService } from '../common/utils/RuleTemplateService'
+import { preloadImmersiveMaterial } from '../common/utils/ImmersiveMaterialUtil'
+import CrashHistoryUtil from '../common/utils/CrashHistoryUtil'
 
 
 export default class EntryAbility extends UIAbility {
@@ -119,12 +121,18 @@ export default class EntryAbility extends UIAbility {
     // SocketProxyService 初始化，再由 ClashCoreInit 做一次幂等的就绪检查。
     // 旧流程在这里启动一次、ClashCoreInit 随后又 stop/start 一次，两个实例的
     // onDestroy 与握手锁会交叉，是冷启动偶发“VpnAbility 请求失败”的根因。
+    // 仅在 API 26+ (HarmonyOS 7) 动态加载沉浸光感模块；低版本系统直接跳过。
+    await preloadImmersiveMaterial()
     // 卡片Id持久化管理 并 监听卡片事件
     cardManager.init(this.context)
     RuleTemplateService.init(this.context)
     this.registerCardEvent()
-    // 初始化KV数据库
-    await Xb_KVdbUtil.initKVManager(this.context, 'clash_box')
+    // 初始化KV数据库（容错保护，避免旧库或安全等级异常阻断冷启动）
+    try {
+      await Xb_KVdbUtil.initKVManager(this.context, 'clash_box')
+    } catch (error) {
+      hilog.error(0x0000, 'EntryAbility', `Xb_KVdbUtil initialization failed: ${JSON.stringify(error)}`)
+    }
     const credentialStoreOptions: distributedKVStore.Options = {
       createIfMissing: true,
       encrypt: true,
@@ -133,7 +141,11 @@ export default class EntryAbility extends UIAbility {
       kvStoreType: distributedKVStore.KVStoreType.SINGLE_VERSION,
       securityLevel: distributedKVStore.SecurityLevel.S3
     }
-    await Xb_SecureKVdbUtil.initKVManager(this.context, 'clashbox_secure_kv', credentialStoreOptions)
+    try {
+      await Xb_SecureKVdbUtil.initKVManager(this.context, 'clashbox_secure_kv', credentialStoreOptions)
+    } catch (error) {
+      hilog.error(0x0000, 'EntryAbility', `Xb_SecureKVdbUtil initialization failed: ${JSON.stringify(error)}`)
+    }
     // 备份恢复工具初始化
     BackupRestoreUtil.init(this.context)
     Xb_ColorUtils.init(this.context)
@@ -151,20 +163,25 @@ export default class EntryAbility extends UIAbility {
     } catch (error) {
       hilog.error(0x0000, 'EntryAbility', `AccessControlRdb initialization failed: ${JSON.stringify(error)}`)
     }
-    // 添加崩溃监听
+    // 添加崩溃与卡死监听并持久化摘要供诊断包导出
     try {
+      CrashHistoryUtil.init(this.context.filesDir)
       hiAppEvent.addWatcher({
-        name: "watcher",
-        // 订阅崩溃事件
+        name: "clashbox_crash_watcher",
+        // 订阅崩溃与卡死事件
         appEventFilters: [
           {
             domain: hiAppEvent.domain.OS,
-            names: [hiAppEvent.event.APP_CRASH]
+            names: [hiAppEvent.event.APP_CRASH, hiAppEvent.event.APP_FREEZE]
           }
         ],
         onReceive: (domain: string, appEventGroups: Array<hiAppEvent.AppEventGroup>) => {
-          AppStorage.setOrCreate('crash', true)
-          AppStorage.setOrCreate('crashEvent', appEventGroups)
+          CrashHistoryUtil.recordEventGroups(appEventGroups)
+          const hasCrash = appEventGroups.some((g: hiAppEvent.AppEventGroup) => g.name === hiAppEvent.event.APP_CRASH)
+          if (hasCrash) {
+            AppStorage.setOrCreate('crash', true)
+            AppStorage.setOrCreate('crashEvent', appEventGroups)
+          }
         }
       })
     } catch (error) {
@@ -219,6 +236,18 @@ export default class EntryAbility extends UIAbility {
 
   // 实时监听系统系统配置更新状态
   onConfigurationUpdate(Config: Configuration): void {
+  }
+
+  onMemoryLevel(level: AbilityConstant.MemoryLevel): void {
+    if (
+      level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_LOW ||
+      level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL ||
+      level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_LOW ||
+      level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_CRITICAL
+    ) {
+      hilog.info(0xA003, 'EntryAbility', `收到系统内存压力回调 level=${level}，触发内核内存回收`)
+      ClashViewModel.trimCoreMemory(`ui_mem_level_${level}`)
+    }
   }
 
   // 热启动
@@ -342,8 +371,12 @@ export default class EntryAbility extends UIAbility {
         // 获取分享的包名信息(初始)
         await this.getShareData(this.want!);
 
-        // 通过主窗口UIContext创建typeNode节点
-        PipManager.getInstance().makeTypeNode(this.uiContext)
+        // 通过主窗口UIContext创建typeNode节点（部分设备/低版本如不支持 PiP 不得阻断启动）
+        try {
+          PipManager.getInstance().makeTypeNode(this.uiContext)
+        } catch (pipErr) {
+          hilog.warn(0x0000, 'EntryAbility', `PipManager.makeTypeNode skipped: ${JSON.stringify(pipErr)}`)
+        }
 
       } catch (err) {
         console.error(`Failed to obtain the main window. Cause code: ${err.code}, message: ${err.message}`);
@@ -907,15 +940,35 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  private syncWindowFreeformLayout(windowClass: window.Window): void {
+    let isFreeform = false
+    try {
+      if (deviceInfo.sdkApiVersion >= 22 && typeof windowClass.isInFreeWindowMode === 'function') {
+        isFreeform = windowClass.isInFreeWindowMode()
+      }
+    } catch (_) {
+      isFreeform = false
+    }
+    AppStorage.setOrCreate('isFreeWindowMode', isFreeform)
+    if (isFreeform) {
+      // 自由多窗（平板自由窗 / 2in1 窗口）自带装饰栏且无系统状态栏避让区，关闭强制全屏避免重叠与多余留白
+      windowClass.setWindowLayoutFullScreen(false).catch(() => {})
+      AppStorage.setOrCreate('topRectHeight', 0)
+      AppStorage.setOrCreate('bottomRectHeight', 0)
+    } else {
+      windowClass.setWindowLayoutFullScreen(true).then(() => {
+        console.info('Succeeded in setting the window layout to full-screen mode.')
+      }).catch((err: BusinessError) => {
+        console.error('Failed to set the window layout to full-screen mode. Cause:' + JSON.stringify(err))
+      })
+    }
+  }
+
   private async intRectWindow(windowStage: window.WindowStage) {
     // 获取应用主窗口
     let windowClass: window.Window = windowStage.getMainWindowSync();
-    // 设置窗口全屏
-    windowClass.setWindowLayoutFullScreen(true).then(() => {
-      console.info('Succeeded in setting the window layout to full-screen mode.');
-    }).catch((err: BusinessError) => {
-      console.error('Failed to set the window layout to full-screen mode. Cause:' + JSON.stringify(err));
-    });
+    // 根据是否处于自由多窗动态切换沉浸式全屏与避让区
+    this.syncWindowFreeformLayout(windowClass);
 
     // 缓存window窗口对象
     AppStorage.setOrCreate('WindowClass', windowClass)
@@ -927,6 +980,22 @@ export default class EntryAbility extends UIAbility {
     // 注册监听器，当避让值变化时，更新UI状态
     this.avoidManager.onChangeListener(this.avoidListener);
     hilog.info(0x0000, 'EntryAbility Avoidance', 'Manager initialized and listener registered.');
+
+    // 监听自由多窗与窗口形态切换（平板自由窗 / 折叠屏分屏 / 2in1 窗口）
+    try {
+      if (deviceInfo.sdkApiVersion >= 22) {
+        windowClass.on('freeWindowModeChange', () => {
+          this.syncWindowFreeformLayout(windowClass)
+        })
+      }
+    } catch (_) {
+    }
+    try {
+      windowClass.on('windowStatusChange', () => {
+        this.syncWindowFreeformLayout(windowClass)
+      })
+    } catch (_) {
+    }
 
     // 应用窗口初始高度和宽度
     try {

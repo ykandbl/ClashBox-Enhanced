@@ -38,7 +38,14 @@ export enum ClashRpcType{
   nodeQualityCheck,
   nodeQualityProgress,
   nodeQualityCancel,
-  updateDns
+  updateDns,
+  testRuleMatch,
+  trimMemory,
+  queryTrafficStats,
+  clearTrafficStats,
+  getJsOverride,
+  setJsOverride,
+  testJsOverride
 }
 
 export interface AccessControl{

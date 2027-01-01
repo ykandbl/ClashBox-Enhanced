@@ -1,18 +1,20 @@
 import { UIConfig, AppState, AppConfig } from '../../entryability/AppState'
 import ClashViewModel from '../../entryability/ClashViewModel'
 import BackgroundDownService from '../../common/utils/BackgroundDownService'
+import VpnHostBindingUtil from '../../common/utils/VpnHostBindingUtil'
+import { inspectSystemVpnTunnel } from '../../common/utils/TunnelMonitorUtil'
+import TrustedWifiManager from '../../common/utils/TrustedWifiManager'
+import CrashHistoryUtil, { CrashRecordSummary } from '../../common/utils/CrashHistoryUtil'
+import { RuleTemplateService } from '../../common/utils/RuleTemplateService'
 import { PageMargin } from '../../common/breakpoint/BreakPoint'
 import TopBuilder from './TopBuilder'
-import { picker, fileUri } from '@kit.CoreFileKit'
-import { pasteboard } from '@kit.BasicServicesKit'
-import fs from '@ohos.file.fs'
-import { ClashConfig } from 'proxy_core'
+import { deviceInfo } from '@kit.BasicServicesKit'
+import { notificationManager } from '@kit.NotificationKit'
+import { ClashConfig, CORE_SHA256 } from 'proxy_core'
 import {
-  buildRedactedDiagnostics,
-  DiagnosticNetworkSummary,
-  DiagnosticProbeItem,
-  DiagnosticProfileSnapshot
-} from '../../common/utils/RuntimeDiagnosticsService'
+  exportDiagnosticsFile,
+  openQuickFeedback
+} from '../../common/utils/FeedbackService'
 import {
   inspectNetworkConfigHealth,
   NetworkHealthIssue,
@@ -36,13 +38,26 @@ struct RuntimeDiagnostics {
   @StorageLink('autoFailoverDetail') autoFailoverDetail: string = 'VPN 未连接'
   @StorageLink('currentHeightBreakpoint') heightBp: HeightBreakpoint = 0
   @StorageLink('currentWidthBreakpoint') widthBp: WidthBreakpoint = 1
+  @StorageProp('windowWidth') windowWidthVp: number = 0
+  @StorageProp('windowHeight') windowHeightVp: number = 0
+  @StorageProp('isFreeWindowMode') isFreeWindowMode: boolean = false
+  @StorageProp('immersiveMaterialReady') immersiveMaterialReady: boolean = false
 
   @State vpnRunning: boolean = false
+  @State systemTunnelState: string = 'unknown'
+  @State hostBound: boolean = false
   @State continuousTaskRunning: boolean = false
+  @State taskModeLabel: string = 'dataTransfer 实况窗'
+  @State taskSuspended: boolean = false
+  @State suspendReason: string = ''
+  @State notificationEnabled: boolean = false
   @State coreReady: boolean = false
+  @State jsOverrideEnabled: boolean = false
+  @State jsOverrideError: string = ''
+  @State crashCount: number = 0
   @State refreshing: boolean = false
   @State exporting: boolean = false
-  @State copying: boolean = false
+  @State submittingFeedback: boolean = false
   @State probingConnectivity: boolean = false
   @State probeResults: PlatformConnectivityResult[] = []
   @State physicalNet: PhysicalNetworkSnapshot = {
@@ -80,13 +95,32 @@ struct RuntimeDiagnostics {
     if (this.refreshing) return
     this.refreshing = true
     this.vpnRunning = ClashViewModel.vpnStarted
-    this.continuousTaskRunning = BackgroundDownService.isContinuousTaskRunning()
+    const bgInfo = BackgroundDownService.getStatusInfo()
+    this.continuousTaskRunning = bgInfo.running
+    this.taskModeLabel = bgInfo.modeLabel
+    this.taskSuspended = bgInfo.suspended
+    this.suspendReason = bgInfo.suspendReasonText
+    this.hostBound = VpnHostBindingUtil.isBound()
     this.coreReady = ClashViewModel.isVpnRuntimeHealthy()
     this.configHealth = this.evaluateConfigHealth()
     this.physicalNet = ClashViewModel.getPhysicalNetworkSnapshot()
+    this.crashCount = CrashHistoryUtil.loadRecords().length
+
     void ClashViewModel.probePhysicalNetworkSnapshot().then((snapshot: PhysicalNetworkSnapshot): void => {
       this.physicalNet = snapshot
     })
+    void inspectSystemVpnTunnel().then((state: string): void => {
+      this.systemTunnelState = state
+    })
+    void notificationManager.isNotificationEnabled().then((enabled: boolean): void => {
+      this.notificationEnabled = enabled
+    }).catch(() => {
+      this.notificationEnabled = false
+    })
+    void ClashViewModel.getJsOverride().then((jsState): void => {
+      this.jsOverrideEnabled = jsState.enabled === true
+      this.jsOverrideError = jsState.lastError ?? ''
+    }).catch(() => {})
     this.refreshing = false
   }
 
@@ -122,66 +156,13 @@ struct RuntimeDiagnostics {
     }
   }
 
-  private async buildDiagnosticsPayload(): Promise<string> {
-    const profiles = await ClashViewModel.getProfiles()
-    const snapshots: DiagnosticProfileSnapshot[] = profiles.map((profile): DiagnosticProfileSnapshot => ({
-      id: profile.id,
-      subscriptionState: profile.subscriptionState,
-      subscriptionFormat: profile.subscriptionFormat,
-      subscriptionNodeCount: profile.subscriptionNodeCount,
-      lastGoodContentId: profile.lastGoodContentId,
-      subscriptionPendingRepair: profile.subscriptionPendingRepair,
-      subscriptionRetryAt: profile.subscriptionRetryAt,
-      coreLoadState: profile.coreLoadState,
-      coreLoadedContentId: profile.coreLoadedContentId,
-      coreLoadedAt: profile.coreLoadedAt,
-      lastError: profile.subscriptionError
-    }))
-    const health = this.evaluateConfigHealth()
-    const networkSummary: DiagnosticNetworkSummary = {
-      iface: this.physicalNet.iface || 'unknown',
-      bearer: this.physicalNet.bearer || 'unknown',
-      dnsCount: this.physicalNet.dnsServers.length,
-      tunIpv4: health.tunIpv4,
-      fakeIpRange: health.fakeIpRange,
-      configHealthOk: health.ok,
-      configIssues: health.issues.map((issue): string => issue.code)
-    }
-    const probes: DiagnosticProbeItem[] = this.probeResults.map((item): DiagnosticProbeItem => ({
-      name: item.name,
-      quality: item.quality,
-      latencyMs: item.latency,
-      statusCode: item.statusCode
-    }))
-    return buildRedactedDiagnostics({
-      generatedAt: new Date().toISOString(),
-      appVersion: AppState.versionName,
-      coreVersion: AppState.coreVersion,
-      vpnRunning: this.vpnRunning,
-      tunHealthy: this.coreReady,
-      backgroundTaskRunning: this.continuousTaskRunning,
-      offlineRecordCount: ClashViewModel.socketProxy.offlineTime.length,
-      profiles: snapshots,
-      recentErrors: snapshots.map((item) => item.lastError).filter((item) => !!item),
-      networkSummary: networkSummary,
-      connectivityProbes: probes.length > 0 ? probes : undefined
-    })
-  }
-
-  async copyDiagnostics(): Promise<void> {
-    if (this.copying) return
-    this.copying = true
+  async launchFeedback(): Promise<void> {
+    if (this.submittingFeedback) return
+    this.submittingFeedback = true
     try {
-      const payload = await this.buildDiagnosticsPayload()
-      const clipData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, payload)
-      await pasteboard.getSystemPasteboard().setData(clipData)
-      this.getUIContext().getPromptAction().showToast({ message: '已复制脱敏诊断摘要到剪贴板' })
-    } catch (error) {
-      this.getUIContext().getPromptAction().showToast({
-        message: `复制失败：${(error as Error).message}`
-      })
+      await openQuickFeedback(this.probeResults)
     } finally {
-      this.copying = false
+      this.submittingFeedback = false
     }
   }
 
@@ -189,25 +170,15 @@ struct RuntimeDiagnostics {
     if (this.exporting) return
     this.exporting = true
     try {
-      const payload = await this.buildDiagnosticsPayload()
       const context = this.getUIContext().getHostContext()!
-      const filePicker = new picker.DocumentViewPicker(context)
-      const options = new picker.DocumentSaveOptions()
-      options.newFileNames = [`clashbox_diagnostics_${Date.now()}.json`]
-      options.fileSuffixChoices = ["'JSON|.json'"]
-      options.pickerMode = picker.DocumentPickerMode.DOWNLOAD
-      const result = await filePicker.save(options)
-      const path = new fileUri.FileUri(result[0] + `/clashbox_diagnostics_${Date.now()}.json`).path
-      const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC)
-      try {
-        fs.writeSync(file.fd, payload)
-        fs.fsyncSync(file.fd)
-      } finally {
-        fs.closeSync(file.fd)
+      const saved = await exportDiagnosticsFile(context, this.probeResults)
+      if (saved) {
+        this.getUIContext().getPromptAction().showToast({
+          message: '脱敏诊断文件已保存，可在反馈表单或 GitHub 上传附件'
+        })
       }
-      this.getUIContext().getPromptAction().showToast({ message: '脱敏诊断包已导出' })
     } catch (error) {
-      this.getUIContext().getPromptAction().showToast({ message: `诊断包导出失败：${(error as Error).message}` })
+      this.getUIContext().getPromptAction().showToast({ message: `诊断文件导出失败：${(error as Error).message}` })
     } finally {
       this.exporting = false
     }
@@ -218,10 +189,10 @@ struct RuntimeDiagnostics {
     Row() {
       Column({ space: 3 }) {
         Text(title)
-          .fontSize(16)
+          .fontSize(15.5)
           .fontWeight(FontWeight.Medium)
         Text(value)
-          .fontSize(14)
+          .fontSize(13.5)
           .fontColor(color)
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -236,7 +207,7 @@ struct RuntimeDiagnostics {
         .margin({ left: 8 })
     }
     .width('100%')
-    .constraintSize({ minHeight: 58 })
+    .constraintSize({ minHeight: 56 })
     .padding({ left: 14, right: 14, top: 8, bottom: 8 })
   }
 
@@ -271,64 +242,115 @@ struct RuntimeDiagnostics {
     return this.physicalNet.dnsServers.join(', ')
   }
 
+  private tunnelLabel(): string {
+    if (!this.vpnRunning) return '未启动'
+    if (this.systemTunnelState === 'present') return '运行中（系统 vpn-tun 在线）'
+    if (this.systemTunnelState === 'other') return '异常（被其他 VPN 接管）'
+    if (this.systemTunnelState === 'absent') return '异常（未检测到 vpn-tun）'
+    return '运行中'
+  }
+
+  private keepAliveLabel(): string {
+    if (!this.vpnRunning) return '待代理启动后自动运行'
+    if (this.taskSuspended) return this.suspendReason || '已被系统暂挂'
+    return this.continuousTaskRunning ? `正常（${this.taskModeLabel}）` : '未运行（请检查通知权限）'
+  }
+
+  private deviceSummaryText(): string {
+    const model = deviceInfo.marketName || deviceInfo.productModel || '未知设备'
+    const form = deviceInfo.deviceType || 'phone'
+    return `${model} (${form}) · API ${deviceInfo.sdkApiVersion}`
+  }
+
+  private osSummaryText(): string {
+    const ver = deviceInfo.displayVersion || deviceInfo.osFullName || 'HarmonyOS'
+    const win = this.isFreeWindowMode ? '自由多窗' : `断点 W${this.widthBp}/H${this.heightBp}`
+    const mat = this.immersiveMaterialReady ? '沉浸光感已启用' : '兼容降级材质'
+    return `${ver} · ${win} · ${mat}`
+  }
+
   build() {
     NavDestination() {
       TopBuilder({
         title: $r('app.string.runtime_diagnostics'),
-        pathStack: this.SettingsPageInfos
       })
       List({ space: 10 }) {
         ListItem() {
-          Row() {
-            Text($r('app.string.runtime_status_title'))
-              .fontSize(18)
-              .fontWeight(FontWeight.Bold)
-            Blank()
-            SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-              .fontSize(24)
-              .fontColor([this.icon_emphasize])
-              .rotate({ angle: this.refreshing ? 360 : 0 })
-              .animation({ duration: 500, curve: Curve.Ease })
-              .onClick(() => this.refresh())
+          Column({ space: 8 }) {
+            Row() {
+              Column({ space: 2 }) {
+                Text($r('app.string.runtime_status_title'))
+                  .fontSize(17)
+                  .fontWeight(FontWeight.Bold)
+                Text('免 GitHub 账号反馈：点「一键反馈问题」自动复制脱敏诊断信息并打开表单，直接粘贴提交即可')
+                  .fontSize(11.5)
+                  .fontColor($r('sys.color.font_secondary'))
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+                .fontSize(22)
+                .fontColor([this.icon_emphasize])
+                .rotate({ angle: this.refreshing ? 360 : 0 })
+                .animation({ duration: 500, curve: Curve.Ease })
+                .onClick(() => this.refresh())
+            }
+            .width('100%')
+
+            Row({ space: 10 }) {
+              Button(this.submittingFeedback ? '准备中…' : '一键反馈问题')
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(13.5)
+                .backgroundColor(this.icon_emphasize)
+                .fontColor(Color.White)
+                .onClick(() => { void this.launchFeedback() })
+              Button(this.exporting ? '导出中…' : '导出诊断文件')
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(13.5)
+                .backgroundColor($r('sys.color.comp_background_tertiary'))
+                .fontColor($r('sys.color.font_primary'))
+                .onClick(() => { void this.exportDiagnostics() })
+            }
+            .width('100%')
           }
           .width('100%')
-          .padding({ left: 14, right: 14, top: 12, bottom: 8 })
+          .padding(14)
         }
         .backgroundColor($r('app.color.container_background'))
         .borderRadius(20)
 
+        // 设备与系统环境卡片
         ListItem() {
-          Row({ space: 10 }) {
-            Button(this.copying ? '复制中…' : '复制诊断摘要')
-              .layoutWeight(1)
-              .backgroundColor(this.icon_emphasize)
-              .fontColor(Color.White)
-              .onClick(() => this.copyDiagnostics())
-            Button(this.exporting ? '导出中…' : '导出诊断包')
-              .layoutWeight(1)
-              .backgroundColor($r('sys.color.comp_background_tertiary'))
-              .fontColor($r('sys.color.font_primary'))
-              .onClick(() => this.exportDiagnostics())
+          Column() {
+            this.StatusRow('设备与 API 环境', this.deviceSummaryText(), this.icon_emphasize)
+            Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
+            this.StatusRow('系统与界面形态', this.osSummaryText(), $r('sys.color.font_secondary'))
           }
-          .width('100%')
-          .padding(10)
         }
         .backgroundColor($r('app.color.container_background'))
         .borderRadius(20)
 
+        // VPN、防杀绑定与后台保活状态
         ListItem() {
           Column() {
             this.StatusRow(
               $r('app.string.runtime_vpn_tunnel'),
-              this.vpnRunning ? $r('app.string.runtime_running') : $r('app.string.runtime_stopped'),
-              this.vpnRunning ? '#20A464' : $r('sys.color.font_secondary'))
+              this.tunnelLabel(),
+              !this.vpnRunning ? $r('sys.color.font_secondary') :
+                (this.systemTunnelState === 'absent' || this.systemTunnelState === 'other' ? '#E84040' : '#20A464'))
+            Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
+            this.StatusRow(
+              'VPN 进程防杀绑定',
+              !this.vpnRunning ? '待启动' : (this.hostBound ? '已绑定降权（断连自动恢复）' : '未绑定'),
+              !this.vpnRunning ? $r('sys.color.font_secondary') : (this.hostBound ? '#20A464' : '#E6A12A'))
             Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
             this.StatusRow(
               $r('app.string.runtime_background_task'),
-              this.continuousTaskRunning ? $r('app.string.runtime_normal') :
-                (this.vpnRunning ? $r('app.string.runtime_abnormal') : $r('app.string.runtime_follow_vpn')),
-              this.continuousTaskRunning ? '#20A464' :
-                (this.vpnRunning ? '#E84040' : $r('sys.color.font_secondary')))
+              this.keepAliveLabel(),
+              !this.vpnRunning ? $r('sys.color.font_secondary') :
+                (this.taskSuspended ? '#E6A12A' : (this.continuousTaskRunning ? '#20A464' : '#E84040')))
             Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
             this.StatusRow(
               $r('app.string.runtime_core_rpc'),
@@ -339,6 +361,7 @@ struct RuntimeDiagnostics {
         .backgroundColor($r('app.color.container_background'))
         .borderRadius(20)
 
+        // 网络与配置自检
         ListItem() {
           Column() {
             this.StatusRow(
@@ -371,16 +394,17 @@ struct RuntimeDiagnostics {
         .backgroundColor($r('app.color.container_background'))
         .borderRadius(20)
 
+        // 一键连通性体检
         ListItem() {
           Column({ space: 8 }) {
             Row() {
               Column({ space: 2 }) {
                 Text('一键连通性体检')
-                  .fontSize(16)
+                  .fontSize(15.5)
                   .fontWeight(FontWeight.Medium)
                 Text(this.probeResults.length > 0
                   ? PlatformConnectivityService.overallSummary(this.probeResults)
-                  : '快速检测常用海外服务可达性与延迟')
+                  : '快速检测常用海外服务可达性与延迟（结果自动写入诊断包）')
                   .fontSize(12)
                   .fontColor($r('sys.color.font_secondary'))
               }
@@ -432,12 +456,13 @@ struct RuntimeDiagnostics {
         .backgroundColor($r('app.color.container_background'))
         .borderRadius(20)
 
+        // 节点自动接管
         ListItem() {
           Column() {
             Row() {
               Column({ space: 4 }) {
                 Text('节点自动接管')
-                  .fontSize(16)
+                  .fontSize(15.5)
                   .fontWeight(FontWeight.Medium)
                 Text('约每分钟主备检查；连续3次失败才切换，人工选择保护2分钟，切换后冷却5分钟')
                   .fontSize(12)
@@ -479,26 +504,34 @@ struct RuntimeDiagnostics {
         .backgroundColor($r('app.color.container_background'))
         .borderRadius(20)
 
+        // 内核、脚本与历史崩溃计数
         ListItem() {
           Column() {
-            this.StatusRow($r('app.string.runtime_architecture'),
-              $r('app.string.runtime_architecture_foreground'), this.icon_emphasize)
-            Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
-            this.StatusRow($r('app.string.Kernel_Version'), AppState.coreVersion,
+            this.StatusRow($r('app.string.Kernel_Version'),
+              `${AppState.coreVersion} (${CORE_SHA256.slice(0, 8)})`,
               $r('sys.color.font_secondary'))
+            Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
+            this.StatusRow('JS 覆写脚本',
+              this.jsOverrideError ? `异常：${this.jsOverrideError}` : (this.jsOverrideEnabled ? '已启用' : '未启用'),
+              this.jsOverrideError ? '#E84040' : (this.jsOverrideEnabled ? '#20A464' : $r('sys.color.font_secondary')))
+            Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
+            this.StatusRow('历史崩溃 / 卡死记录',
+              this.crashCount > 0 ? `已存档 ${this.crashCount} 条（导出诊断包时自动附带）` : '暂无异常记录',
+              this.crashCount > 0 ? '#E6A12A' : '#20A464')
           }
         }
         .backgroundColor($r('app.color.container_background'))
         .borderRadius(20)
 
+        // 失联记录入口
         ListItem() {
           Row() {
             Column({ space: 3 }) {
               Text($r('app.string.runtime_disconnect_record'))
-                .fontSize(16)
+                .fontSize(15.5)
                 .fontWeight(FontWeight.Medium)
               Text(`${ClashViewModel.socketProxy.offlineTime.length}`)
-                .fontSize(14)
+                .fontSize(13.5)
                 .fontColor($r('sys.color.font_secondary'))
             }
             .alignItems(HorizontalAlign.Start)
@@ -517,7 +550,7 @@ struct RuntimeDiagnostics {
 
         ListItem() {
           Text($r('app.string.runtime_background_explanation'))
-            .fontSize(14)
+            .fontSize(13)
             .fontColor($r('sys.color.font_secondary'))
             .padding({ left: 8, right: 8, bottom: 20 })
         }

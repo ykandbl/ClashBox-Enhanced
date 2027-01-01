@@ -82,6 +82,38 @@
       }
     },
     {
+      "name": "rule_test",
+      "pageSourceFile": "src/main/ets/components/More/RuleTest.ets",
+      "buildFunction": "RuleTestBuilder",
+      "data": {
+        "description": "规则匹配测试页面"
+      }
+    },
+    {
+      "name": "service_unlock",
+      "pageSourceFile": "src/main/ets/components/More/ServiceUnlock.ets",
+      "buildFunction": "ServiceUnlockBuilder",
+      "data": {
+        "description": "流媒体与 AI 解锁检测页面"
+      }
+    },
+    {
+      "name": "traffic_stats",
+      "pageSourceFile": "src/main/ets/components/More/TrafficStats.ets",
+      "buildFunction": "TrafficStatsBuilder",
+      "data": {
+        "description": "今日/7天/30天流量统计与排行页面"
+      }
+    },
+    {
+      "name": "JsOverride",
+      "pageSourceFile": "src/main/ets/components/More/JsOverride.ets",
+      "buildFunction": "JsOverrideBuilder",
+      "data": {
+        "description": "全局 JS 覆写脚本编辑与试运行页面"
+      }
+    },
+    {
       "name": "Basic",
       "pageSourceFile": "src/main/ets/components/More/Overwrite/Basic.ets",
       "buildFunction": "BasicBuilder",

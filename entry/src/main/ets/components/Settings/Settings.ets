@@ -5,6 +5,7 @@ import {
 import settingsListItem from "./settingsListItem"
 import { hilog } from "@kit.PerformanceAnalysisKit"
 import Appearance from "./Appearance"
+import Backgrounder from "./Backgrounder"
 import Backup from "./Backup"
 import Notice from "./NoticeClean"
 import WipeData from "./WipeData"
@@ -54,7 +55,6 @@ struct Settings {
       TopBuilder({
         showBackButton: false,
         title: $r('app.string.Settings'),
-        pathStack: this.SettingsPageInfos
       })
       List({space: 10}) {
         ForEach(this.settingsList, (item: settingsData, index: number) => {
@@ -126,6 +126,9 @@ struct Settings {
       if (name == 'Backup') {
         Backup()
       } else
+      if (name == 'Backgrounder') {
+        Backgrounder()
+      } else
       if (name == 'Notice') {
         Notice()
       } else
@@ -182,7 +185,6 @@ struct OfflineDetail {
       TopBuilder({
         title: $r('app.string.offline'),
         subtitle: '',
-        pathStack: this.SettingsPageInfos
       })
 
       if (this.offline.length === 0) {

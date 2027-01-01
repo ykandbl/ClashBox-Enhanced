@@ -1,9 +1,14 @@
 import { motion } from "@kit.MultimodalAwarenessKit"; // 保留引入，编译时需使用高版本SDK
+import { deviceInfo } from "@kit.BasicServicesKit";
 import { hilog } from "@kit.PerformanceAnalysisKit";
 import { UIConfig } from "../../entryability/AppState";
 import { EventHub, EventKey } from '../EventHub'
 
 const TAG = 'HoldingHandleUtil';
+const HAND_NOT_HELD: number = 0;
+const HAND_LEFT_HELD: number = 1;
+const HAND_RIGHT_HELD: number = 2;
+const HAND_BOTH_HELD: number = 3;
 
 @ObservedV2
 class HoldingHandleUtil {
@@ -12,10 +17,9 @@ class HoldingHandleUtil {
   private lastButtonPosition: number = 0
   // 缓存系统能力是否可用，避免每次都查询
   private isCapabilityAvailable: boolean = false;
-  // 上一次握持状态（防抖用）
-  private oldHandStatus = motion.HoldingHandStatus.NOT_HELD;
-  // 最新一次握持状态（防抖用）
-  private newHandStatus = motion.HoldingHandStatus.NOT_HELD;
+  // 使用纯数字初始化，避免 HarmonyOS 5.x (API 17-19) 模块加载阶段访问 API 20 的 motion.HoldingHandStatus 导致启动闪退
+  private oldHandStatus: number = HAND_NOT_HELD;
+  private newHandStatus: number = HAND_NOT_HELD;
   // 防抖锁：true 表示可以响应新事件，false 表示正在防抖中
   private isDebouncing: boolean = true;
 
@@ -24,15 +28,14 @@ class HoldingHandleUtil {
   }
 
   start(): void {
-    const uiConfig: UIConfig = AppStorage.get("uiConfig")!;
+    const uiConfig: UIConfig | undefined = AppStorage.get("uiConfig");
 
     // 用户配置未开启，直接返回
-    if (!uiConfig.isHoldingHand) {
+    if (!uiConfig || !uiConfig.isHoldingHand) {
       return;
     }
-    // 严格检查系统能力
-    // 如果不支持此能力，标记为不可用并直接返回，不执行后续 motion 相关代码
-    if (!canIUse("SystemCapability.MultimodalAwareness.Motion")) {
+    // HoldingHandStatus 仅在 API 20+ (HarmonyOS 6.0+) 可用，低版本直接跳过防止崩溃
+    if (deviceInfo.sdkApiVersion < 20 || !canIUse("SystemCapability.MultimodalAwareness.Motion")) {
       this.isCapabilityAvailable = false;
       hilog.warn(0x4514, TAG, `当前设备不支持握持检测 API (HoldingHand)，保持在默认状态。`);
       return;
@@ -41,24 +44,25 @@ class HoldingHandleUtil {
     try {
       // 只有确定可用时，才调用 motion.on
       motion.on('holdingHandChanged', (status: motion.HoldingHandStatus) => {
+        const code: number = Number(status);
         let str: string = "";
-        switch (status) {
-          case motion.HoldingHandStatus.NOT_HELD:
+        switch (code) {
+          case HAND_NOT_HELD:
             str = '未握持';
             break;
-          case motion.HoldingHandStatus.LEFT_HAND_HELD:
+          case HAND_LEFT_HELD:
             str = '左手握持';
             break;
-          case motion.HoldingHandStatus.RIGHT_HAND_HELD:
+          case HAND_RIGHT_HELD:
             str = '右手握持';
             break;
-          case motion.HoldingHandStatus.BOTH_HANDS_HELD:
+          case HAND_BOTH_HELD:
             str = '双手握持';
             break;
         }
         // 更新状态
-        this.changeHandling(status)
-        hilog.debug(0x4514, TAG, `HoldingHandChanged: 系统状态 - ${status} - ${str}`);
+        this.changeHandling(code)
+        hilog.debug(0x4514, TAG, `HoldingHandChanged: 系统状态 - ${code} - ${str}`);
       });
     } catch (e) {
       hilog.error(0x4514, TAG, `开启适人握持事件失败: ${JSON.stringify(e)}`);
@@ -72,7 +76,7 @@ class HoldingHandleUtil {
     }
 
     try {
-      if (canIUse("SystemCapability.MultimodalAwareness.Motion")) {
+      if (deviceInfo.sdkApiVersion >= 20 && canIUse("SystemCapability.MultimodalAwareness.Motion")) {
         motion.off('holdingHandChanged');
         hilog.info(0x4514, TAG, `适人握持事件已取消订阅`);
       }
@@ -82,15 +86,15 @@ class HoldingHandleUtil {
     }
   }
 
-  changeHandling(holdingHandler: motion.HoldingHandStatus): void {
+  changeHandling(holdingHandler: number): void {
     // 状态未变，直接返回
     if (this.oldHandStatus === holdingHandler) {
       return;
     }
 
     // 只关心左手或右手握持
-    if (holdingHandler === motion.HoldingHandStatus.LEFT_HAND_HELD ||
-      holdingHandler === motion.HoldingHandStatus.RIGHT_HAND_HELD) {
+    if (holdingHandler === HAND_LEFT_HELD ||
+      holdingHandler === HAND_RIGHT_HELD) {
       this.newHandStatus = holdingHandler;
       if (!this.isDebouncing) {
         return; // 防抖中，直接丢弃
@@ -108,8 +112,12 @@ class HoldingHandleUtil {
    * 3. 重新显示按钮（500ms动画）
    * 4. 1.5s防抖：期间若状态再次变化则递归调用，否则释放防抖锁
    */
-  private processHandHeldChange(holdingHandler: motion.HoldingHandStatus): void {
-    const uiConfig: UIConfig = AppStorage.get("uiConfig")!;
+  private processHandHeldChange(holdingHandler: number): void {
+    const uiConfig: UIConfig | undefined = AppStorage.get("uiConfig");
+    if (!uiConfig) {
+      this.isDebouncing = true;
+      return;
+    }
 
     // 1.5s后检查：如果期间状态又变了，则继续递归防抖；否则释放锁
     setTimeout(() => {
@@ -135,13 +143,13 @@ class HoldingHandleUtil {
     }, 500);
   }
 
-  private getTargetIndex(holdingHandler: motion.HoldingHandStatus): number {
+  private getTargetIndex(holdingHandler: number): number {
     switch (holdingHandler) {
-      case motion.HoldingHandStatus.LEFT_HAND_HELD:
+      case HAND_LEFT_HELD:
         return 2;
-      case motion.HoldingHandStatus.RIGHT_HAND_HELD:
+      case HAND_RIGHT_HELD:
         return 0;
-      case motion.HoldingHandStatus.BOTH_HANDS_HELD:
+      case HAND_BOTH_HELD:
         return this.lastButtonPosition;
       default:
         return 0;

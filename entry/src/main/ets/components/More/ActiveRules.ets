@@ -129,6 +129,14 @@ struct ActiveRulesPage {
     }
   }
 
+  private openRuleTest(): void {
+    if (this.widthBp < 2) {
+      this.pageInfos.pushPathByName('rule_test', null, true)
+    } else {
+      this.morePageInfos.pushPathByName('rule_test', null, true)
+    }
+  }
+
   build() {
     NavDestination() {
       Stack() {
@@ -171,6 +179,17 @@ struct ActiveRulesPage {
                     this.selectedCategory = chip.key
                   })
               }, (chip: RuleFilterChip) => chip.key)
+              Blank()
+              Text('匹配测试')
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.icon_emphasize)
+                .backgroundColor('#160A59F7')
+                .borderRadius(14)
+                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                .onClick(() => {
+                  this.openRuleTest()
+                })
             }
             .width('100%')
 

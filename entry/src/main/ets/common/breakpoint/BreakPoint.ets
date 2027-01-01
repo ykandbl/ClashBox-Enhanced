@@ -162,10 +162,10 @@ export const HomeCardPadding = BreakpointFunction2D<Padding>({
 
 /**主页栅格内边距*/
 export const HomeGridRowPadding = BreakpointFunction2D<Padding>({
-  ['sm']: {['hsm']: { top: 4, left: 14, right: 14 }, ['hmd']: { top: 4, left: 25, right: 25 }, ['hlg']: {top: 4, left: 14, right: 14}},
-  ['md']: {['hsm']: { top: 4, left: 25, right: 25 }, ['hmd']: { top: 4, left: 50, right: 50 }, ['hlg']: { top: 4, left: 100, right: 100 }},
-  ['lg']: {['hsm']: { top: 4, left: 25, right: 25 }, ['hmd']: { top: 4, left: 50, right: 50 }, ['hlg']: { top: 4, left: 25, right: 25 }},
-  ['xl']: {['hsm']: { top: 4, left: 25, right: 25 }, ['hmd']: { top: 4, left: 25, right: 25 }, ['hlg']: { top: 4, left: 25, right: 25 }},
+  ['sm']: {['hsm']: { top: 4, left: 14, right: 14 }, ['hmd']: { top: 4, left: 20, right: 20 }, ['hlg']: {top: 4, left: 14, right: 14}},
+  ['md']: {['hsm']: { top: 4, left: 24, right: 24 }, ['hmd']: { top: 4, left: 28, right: 28 }, ['hlg']: { top: 4, left: 28, right: 28 }},
+  ['lg']: {['hsm']: { top: 4, left: 24, right: 24 }, ['hmd']: { top: 4, left: 32, right: 32 }, ['hlg']: { top: 4, left: 28, right: 28 }},
+  ['xl']: {['hsm']: { top: 4, left: 24, right: 24 }, ['hmd']: { top: 4, left: 28, right: 28 }, ['hlg']: { top: 4, left: 28, right: 28 }},
 })
 
 /**主页栅格内边距-窗口*/
@@ -308,7 +308,7 @@ export const WindowModeMoreTitleFontSize = BreakpointFunction2D<number>({
 export const ListLanes = BreakpointFunction2D<number>({
   ['sm']: {['hsm']: 1, ['hmd']: 1, ['hlg']: 1},
   ['md']: {['hsm']: 2, ['hmd']: 2, ['hlg']: 2},
-  ['lg']: {['hsm']: 2, ['hmd']: 2, ['hlg']: 2},
+  ['lg']: {['hsm']: 3, ['hmd']: 3, ['hlg']: 2},
   ['xl']: {['hsm']: 3, ['hmd']: 3, ['hlg']: 3},
 })
 

@@ -21,6 +21,7 @@ import ClashViewModel from "../../entryability/ClashViewModel"
 import { common } from "@kit.AbilityKit"
 import AppReleaseUpdateService, {
   APP_RELEASES_URL,
+  APP_REPOSITORY_URL,
   AppReleaseInfo,
   ReleaseDownloadProgress,
   ReleaseDownloadResult,
@@ -43,6 +44,7 @@ import { PageMargin } from "../../common/breakpoint/BreakPoint"
 import { icon_primary } from '../Common/Common'
 import { Xb_GoToWeb, Xb_HandleMailto } from "xb_components/src/main/ets/utils/JumpTo"
 import { Xb_Copy } from "xb_components/src/main/ets/utils/ClipBoardUtil"
+import { openQuickFeedback } from "../../common/utils/FeedbackService"
 import { UpdateLogData } from "../Start/UpdateLog"
 
 @Component
@@ -202,7 +204,6 @@ struct About {
       // 标题
       TopBuilder({
         title: $r('app.string.About'),
-        pathStack: this.SettingsPageInfos
         })
       // List主体
       List() {
@@ -222,27 +223,64 @@ struct About {
             // 名称
             Image($r("app.media.clash_box_blue"))
               .width(192)
-            if (this.downloadStats && this.downloadStats.displayText.length > 0) {
-              Row({ space: 6 }) {
-                SymbolGlyph($r('sys.symbol.arrowshape_down_to_line_fill'))
+            Row({ space: 8 }) {
+              if (this.downloadStats && this.downloadStats.displayText.length > 0) {
+                Row({ space: 5 }) {
+                  SymbolGlyph($r('sys.symbol.arrowshape_down_to_line_fill'))
+                    .fontSize(13)
+                    .fontColor([this.icon_emphasize])
+                  Text(`累计下载 ${this.downloadStats.displayText}`)
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('sys.color.font_secondary'))
+                }
+                .padding({ left: 11, right: 11, top: 6, bottom: 6 })
+                .borderRadius(15)
+                .backgroundColor($r('app.color.container_background'))
+              }
+              Row({ space: 5 }) {
+                SymbolGlyph($r('sys.symbol.star_fill'))
                   .fontSize(13)
                   .fontColor([this.icon_emphasize])
-                Text(`全版本累计下载 ${this.downloadStats.displayText} 次`)
+                Text('GitHub · Star')
                   .fontSize(12)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor($r('sys.color.font_secondary'))
+                  .fontColor(this.icon_emphasize)
               }
-              .padding({ left: 12, right: 12, top: 5, bottom: 5 })
-              .borderRadius(14)
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .borderRadius(15)
               .backgroundColor($r('app.color.container_background'))
+              .onClick(() => {
+                Xb_GoToWeb(APP_REPOSITORY_URL)
+              })
+              Row({ space: 5 }) {
+                SymbolGlyph($r('sys.symbol.exclamationmark_circle'))
+                  .fontSize(13)
+                  .fontColor([this.icon_emphasize])
+                Text('反馈问题')
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.icon_emphasize)
+              }
+              .padding({ left: 11, right: 11, top: 6, bottom: 6 })
+              .borderRadius(15)
+              .backgroundColor($r('app.color.container_background'))
+              .onClick(() => {
+                void openQuickFeedback()
+              })
             }
+            .justifyContent(FlexAlign.Center)
+            Text('由 ykandbl 免费开源维护 · 官方仅发布于 GitHub，谨防付费倒卖')
+              .fontSize(11.5)
+              .fontColor($r('sys.color.font_tertiary'))
+              .textAlign(TextAlign.Center)
           }
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
           .width('100%')
          // .backgroundColor($r('app.color.container_background'))
           .borderRadius(BORDER_RADIUS_20)
-          .height(this.downloadStats ? 248 : 220)
+          .padding({ top: 18, bottom: 16 })
         }
         .margin({bottom: 10 })
            .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
@@ -404,7 +442,6 @@ export struct AboutXBStudio {
       TopBuilder({
         title: $r('app.string.About'), 
         subtitle: $r('app.string.xb_studio'), 
-        pathStack: this.SettingsPageInfos
         })
       // 小白工坊
       Xb_Studio({
@@ -445,7 +482,6 @@ export struct AboutCollaborators {
       TopBuilder({
         title: $r('app.string.About'),
         subtitle: $r('app.string.collaborators'),
-        pathStack: this.SettingsPageInfos
         })
       List() {
         ForEach(this.CollaboratorsList, (item: CollaboratorsListItemProp, index: number) => {
@@ -542,6 +578,7 @@ export struct AboutCollaborators {
  */
 @Component
 export struct AboutUpdateHistory {
+  @Consume('icon_emphasize') icon_emphasize: ResourceColor
   @Consume('NavSettingsPathStack') SettingsPageInfos: NavPathStack
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
   @StorageLink('currentHeightBreakpoint') heightBp: HeightBreakpoint = 0
@@ -572,9 +609,45 @@ export struct AboutUpdateHistory {
       Column() {
         TopBuilder({
           title: $r('app.string.version_history'),
-          pathStack: this.SettingsPageInfos
         })
         List({ space: 10 }) {
+          ListItem() {
+            Row({ space: 12 }) {
+              Column({ space: 3 }) {
+                Text('免费开源维护 · ykandbl')
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('sys.color.font_primary'))
+                Text('官方仅发布于 GitHub，谨防付费倒卖')
+                  .fontSize(12)
+                  .fontColor($r('sys.color.font_secondary'))
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+
+              Button({ type: ButtonType.Capsule }) {
+                Row({ space: 5 }) {
+                  SymbolGlyph($r('sys.symbol.star_fill'))
+                    .fontSize(13)
+                    .fontColor([Color.White])
+                  Text('点个 Star')
+                    .fontSize(13)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(Color.White)
+                }
+                .padding({ left: 12, right: 12 })
+              }
+              .height(34)
+              .backgroundColor(this.icon_emphasize)
+              .onClick(() => {
+                Xb_GoToWeb(APP_REPOSITORY_URL)
+              })
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+            .backgroundColor($r('app.color.container_background'))
+            .borderRadius(BORDER_RADIUS_20)
+          }
           ListItem() {
             Text($r('app.string.self_maintained_history'))
               .fontSize(16)
@@ -638,7 +711,6 @@ export struct ThirdServices {
       TopBuilder({
           title: $r('app.string.About'), 
           subtitle: $r('app.string.third_party_services'), 
-          pathStack: this.SettingsPageInfos
         })
       List({space: 10}) {
         ForEach(this.thirdServicesList, (item: TCItemProp, index: number) => {
@@ -704,7 +776,6 @@ export struct UseGuidance {
       TopBuilder({
         title: $r('app.string.About'),
         subtitle: $r('app.string.UseGuidance'),
-        pathStack: this.SettingsPageInfos
         })
       List({space: 10}) {
         ForEach(this.useGuidanceList, (item: TCItemProp, index: number) => {
@@ -770,7 +841,6 @@ export struct FAQ {
       TopBuilder({
           title: $r('app.string.About'), 
           subtitle: $r('app.string.FAQ'), 
-          pathStack: this.SettingsPageInfos
         })
       List({space: 10}) {
         ListItem() {
@@ -1029,7 +1099,6 @@ export struct CheckUpdate {
     NavDestination() {
       TopBuilder({
         title: $r('app.string.Check_Updates'),
-        pathStack: this.SettingsPageInfos
       })
       List({ space: 12 }) {
         // 1. 版本信息与检查状态卡片

@@ -9,6 +9,9 @@ import { promptAction } from '@kit.ArkUI'
 import { customAnimationUtil } from '../../common/utils/Animation';
 import { UIConfig } from '../../entryability/AppState';
 import { context } from '../Common/Common';
+import { FEEDBACK_FORM_URL } from '../../common/utils/FeedbackService';
+import { pasteboard } from '@kit.BasicServicesKit';
+import { Xb_ToastUtil } from 'xb_components';
 import { Xb_GoToWeb } from 'xb_components/src/main/ets/utils/JumpTo';
 
 
@@ -129,9 +132,14 @@ export struct SwiperPage {
 
         ListItem() {
           Row({space: 10}) {
-            // 邮件反馈
-            this.ShareButton('GitHub 反馈', true, () => {
-              Xb_GoToWeb('https://github.com/ykandbl/ClashBox-Enhanced/issues')
+            // 免登录一键反馈：复制崩溃信息并直达飞书反馈表
+            this.ShareButton('一键反馈问题', true, () => {
+              try {
+                const clipData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.shareLogContent.slice(0, 3800))
+                pasteboard.getSystemPasteboard().setData(clipData).catch(() => {})
+                Xb_ToastUtil.showToast({ message: '已复制崩溃日志，请在表单中粘贴提交', duration: 2400 })
+              } catch (_) {}
+              Xb_GoToWeb(FEEDBACK_FORM_URL)
             })
             // 导出分享
             this.ShareButton($r('app.string.export_share'), false, () => {

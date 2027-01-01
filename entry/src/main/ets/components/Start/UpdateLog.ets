@@ -1,12 +1,17 @@
 import { Xb_GetResourceString, Xb_UpdateLog } from "xb_components"
+import { Xb_GoToWeb } from "xb_components/src/main/ets/utils/JumpTo"
 import { PageMargin } from "../../common/breakpoint/BreakPoint"
-import { LIST_ITEM_HEIGHT, TCItemProp } from "../../common/entity/Constants"
+import { BORDER_RADIUS_20, LIST_ITEM_HEIGHT, TCItemProp } from "../../common/entity/Constants"
 import { customAnimationUtil } from "../../common/utils/Animation"
+import { APP_REPOSITORY_URL } from "../../common/utils/AppReleaseUpdateService"
 import { AppState, UIConfig } from "../../entryability/AppState"
 import TopBuilder from "../Settings/TopBuilder"
 
 @Component
 export struct UpdateLog {
+
+  @Consume('icon_emphasize') icon_emphasize: ResourceColor
+  @StorageProp('bottomRectHeight') bottomRectHeight: number = 0
 
   @State showGroup: boolean = true
   @State currentGroup: ResourceStr = ''
@@ -31,7 +36,6 @@ export struct UpdateLog {
         TopBuilder({
           title: $r('app.string.update_log'),
           showBackButton: this.showBackButton,
-          pathStack: this.SettingsPageInfos
         })
         Xb_UpdateLog({
           logoImage: $r('app.media.background_white_large'),
@@ -55,6 +59,53 @@ export struct UpdateLog {
             this.isShowWelcome = false
             this.isEnableIndexForegroundBlur = false
           }
+        })
+          .layoutWeight(1)
+
+        // 底部开源声明与 GitHub Star 入口（不遮挡日志、升级弹窗首屏可见）
+        Column() {
+          Row({ space: 12 }) {
+            Column({ space: 3 }) {
+              Text('免费开源维护 · ykandbl')
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('sys.color.font_primary'))
+              Text('官方仅发布于 GitHub，谨防付费倒卖')
+                .fontSize(12)
+                .fontColor($r('sys.color.font_secondary'))
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Button({ type: ButtonType.Capsule }) {
+              Row({ space: 5 }) {
+                SymbolGlyph($r('sys.symbol.star_fill'))
+                  .fontSize(13)
+                  .fontColor([Color.White])
+                Text('点个 Star')
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(Color.White)
+              }
+              .padding({ left: 12, right: 12 })
+            }
+            .height(34)
+            .backgroundColor(this.icon_emphasize)
+            .onClick(() => {
+              Xb_GoToWeb(APP_REPOSITORY_URL)
+            })
+          }
+          .width('100%')
+          .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+          .backgroundColor($r('app.color.container_background'))
+          .borderRadius(BORDER_RADIUS_20)
+        }
+        .width('100%')
+        .padding({
+          left: PageMargin(this.widthBp, this.heightBp),
+          right: PageMargin(this.widthBp, this.heightBp),
+          top: 6,
+          bottom: this.bottomRectHeight > 0 ? this.bottomRectHeight + 8 : 16
         })
       }
       .width('100%')
@@ -80,6 +131,10 @@ export struct UpdateLog {
 
 export const UpdateLogData: TCItemProp[] = [
   // 名称：版本号+时间
+  {
+    title: '2.5.0 2027.01.02',
+    content: '* 【重点修复】集中修复了鸿蒙 5 / 鸿蒙 6 机型启动闪退、后台保活不生效的问题，同时修复了设置里各子页面点左上角返回键直接闪退的 Bug\n* 【欢迎随时反馈】使用中如果遇到闪退、掉后台、连不上或任何奇怪问题，不用注册 GitHub，直接去「设置 → 运行与诊断」或「设置 → 关于」点「一键反馈问题」，会自动复制脱敏后的机型和运行信息并打开反馈表，直接粘贴提交就能帮我们快速定位修复\n* 后台更不容易被杀：大幅加强后台留存与断线自动重连，降低内存占用；恢复并重做了「设置 → 后台保活」，可直接查看保活状态、开启画中画保活、节点异常提醒，并支持连上家里或公司指定 Wi-Fi 自动暂停代理\n* 新增「更多 → 流媒体与 AI 解锁」：一键检测当前节点能否正常用 ChatGPT、Claude、Gemini、YouTube、Netflix、Disney+、TikTok 等服务及所在地区\n* 新增「更多 → 规则匹配测试」：输入任意网址或 IP，直接看它命中了哪条分流规则、走了哪个节点\n* 新增「更多 → 流量统计」：按今日、近 7 天、近 30 天查看流量趋势，以及最耗流量的域名和节点排行\n* 新增「更多 → 覆写 → JS 覆写脚本」：支持导入和试运行社区常用的脚本来自动改写订阅配置\n* 新增本地 ZIP 一键完整备份与恢复（设置 → 备份与恢复），支持相册图片识码导入订阅，并优化了折叠屏与平板分屏/窗口显示体验'
+  },
   {
     title: '2.4.0 2026.12.30',
     content: '* 修复并重做桌面小组件：保留精简的「当前节点（2×2）」与「代理总览（2×4）」两张卡片，支持桌面一键启停代理\n* 应用内更新弹窗新增「跳过此版本」，并在检查更新页新增「自动检查更新」开关\n* 代理页筛选栏新增「⚡ 选最快」一键切换最低延迟节点，以及「仅看可用」开关隐藏超时节点\n* 连接页与请求页支持一键将域名/IP 设为直连、代理或拦截并自动重载，同时新增「更多 → 分流规则」查看与域名命中排查\n* 配置页新增「从剪贴板快速导入」（免权限一键识别订阅链接）与长按「复制订阅链接」\n* 修复请求页搜索入口与定时器重复叠加问题，并清理一批旧版无用页面代码'

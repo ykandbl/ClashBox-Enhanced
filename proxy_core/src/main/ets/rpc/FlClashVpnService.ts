@@ -21,7 +21,8 @@ import {
   getRequestList,
   clearRequestList,
   startListener,
-  stopListener
+  stopListener,
+  trimMemory
 } from 'libflclash.so';
 import {
   Address,
@@ -94,6 +95,14 @@ const LOCAL_BYPASS_ROUTES: string[] = [
 
 
 export class FlClashVpnService extends CommonVpnService {
+  static onTunStallListener?: (reason: string) => void
+  static triggerNativeMemoryTrim(reason: string = 'memory_pressure'): boolean {
+    try {
+      return trimMemory(reason)
+    } catch (_) {
+      return false
+    }
+  }
   vpnConnection: vpnExtension.VpnConnection | undefined
   public configPath: string = ""
   protectSocketPath: string = ""
@@ -330,7 +339,14 @@ export class FlClashVpnService extends CommonVpnService {
           settleReady(true)
           return
         }
-        if (json.result == null || `${json.result}` === '') {
+        const rawResult = `${json.result ?? ''}`
+        if (rawResult.startsWith('__TUN_STALLED__:')) {
+          const reason = rawResult.substring('__TUN_STALLED__:'.length) || 'unknown'
+          console.error("ClashVPN-DIAG", `TUN stall reported by core watchdog reason=${reason}`)
+          FlClashVpnService.onTunStallListener?.(reason)
+          return
+        }
+        if (json.result == null || rawResult === '') {
           return
         }
         const fd = JSON.parse(json.result as string) as Fd
@@ -390,7 +406,8 @@ export class FlClashVpnService extends CommonVpnService {
         let isControlFrame = false
         try {
           const json = JSON.parse(frame) as RpcResult
-          isControlFrame = json.error != null || `${json.result ?? ''}` === '__TUN_READY__'
+          const text = `${json.result ?? ''}`
+          isControlFrame = json.error != null || text === '__TUN_READY__' || text.startsWith('__TUN_STALLED__:')
         } catch (_) {
           // protectOne() records malformed frames without affecting later work.
         }

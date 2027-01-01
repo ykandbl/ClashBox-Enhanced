@@ -1,7 +1,7 @@
 import { Context, WantAgent, wantAgent } from "@kit.AbilityKit";
 import { backgroundTaskManager } from "@kit.BackgroundTasksKit";
 import { notificationManager } from "@kit.NotificationKit";
-import { BusinessError } from "@kit.BasicServicesKit";
+import { BusinessError, deviceInfo } from "@kit.BasicServicesKit";
 import { hilog } from "@kit.PerformanceAnalysisKit";
 
 /**
@@ -11,6 +11,14 @@ import { hilog } from "@kit.PerformanceAnalysisKit";
  * 手机不开放普通应用的 taskKeeping，因此这里用系统支持的 dataTransfer 实况窗进度保活，
  * 并监听系统的挂起/撤销事件做自恢复。
  */
+export interface KeepAliveStatusInfo {
+  running: boolean;
+  suspended: boolean;
+  mode: 'taskKeeping' | 'dataTransfer';
+  modeLabel: string;
+  suspendReasonText: string;
+}
+
 export class BackgroundDownService {
   private notificationId?: number = undefined;
   private continuousTaskId?: number = undefined;
@@ -18,6 +26,8 @@ export class BackgroundDownService {
   private context?: Context;
   private expectedRunning: boolean = false;
   private taskSuspended: boolean = false;
+  private lastSuspendReason: number = -1;
+  private activeMode: 'taskKeeping' | 'dataTransfer' = 'dataTransfer';
   private recovering: boolean = false;
   private starting: boolean = false;
   private listenerRegistered: boolean = false;
@@ -38,7 +48,37 @@ export class BackgroundDownService {
    * 阻塞 UI，也不会把页面上下文中的系统 RPC 卡顿误报成任务已丢失。
    */
   isContinuousTaskRunning(): boolean {
-    return this.expectedRunning && this.notificationId !== undefined && !this.taskSuspended;
+    if (!this.expectedRunning || this.taskSuspended) return false;
+    return this.activeMode === 'taskKeeping' || this.notificationId !== undefined;
+  }
+
+  getStatusInfo(): KeepAliveStatusInfo {
+    const modeLabel = this.activeMode === 'taskKeeping'
+      ? '计算任务保活（2in1 原生）'
+      : 'dataTransfer 实况窗';
+    return {
+      running: this.isContinuousTaskRunning(),
+      suspended: this.expectedRunning && this.taskSuspended,
+      mode: this.activeMode,
+      modeLabel: modeLabel,
+      suspendReasonText: this.taskSuspended ? this.formatSuspendReason(this.lastSuspendReason) : ''
+    };
+  }
+
+  private formatSuspendReason(reason: number): string {
+    switch (reason) {
+      case 4: return '应用切至后台状态变化';
+      case 10: return '系统检测到低速流量，已暂停实况窗任务';
+      case 11: return '通知权限不足或被关闭';
+      case 15: return '设备长时间静止';
+      case 16: return '音频静音被系统暂停';
+      default: return reason >= 0 ? `系统暂挂任务 (code=${reason})` : '已被系统暂挂';
+    }
+  }
+
+  private shouldUseTaskKeeping(): boolean {
+    // 普通手机/平板申请 taskKeeping 需要受限 ACL，仅 2in1 设备免 ACL 原生支持
+    return deviceInfo.deviceType === '2in1';
   }
 
   /**
@@ -65,8 +105,9 @@ export class BackgroundDownService {
   }
 
   private readonly cancelCallback = (info: backgroundTaskManager.ContinuousTaskCancelInfo): void => {
+    const detail = deviceInfo.sdkApiVersion >= 26 ? JSON.stringify(info.detailedReason) : 'n/a';
     hilog.warn(0xFF00, "BackgroundDownService",
-      `dataTransfer 长时任务被撤销 reason=${info.reason}, detailedReason=${JSON.stringify(info.detailedReason)}, id=${info.id}`);
+      `dataTransfer 长时任务被撤销 reason=${info.reason}, detailedReason=${detail}, id=${info.id}`);
     // ContinuousTaskCancelInfo.id is the continuous-task ID, not the
     // notification ID.  An old task can still emit its cancel callback after
     // a replacement task has been installed; never clear the replacement in
@@ -98,6 +139,7 @@ export class BackgroundDownService {
       return;
     }
     this.taskSuspended = info.suspendState;
+    this.lastSuspendReason = info.suspendState ? Number(info.suspendReason ?? -1) : -1;
     hilog.warn(0xFF00, "BackgroundDownService",
       `dataTransfer 长时任务状态变化 suspended=${info.suspendState}, reason=${info.suspendReason}, id=${info.continuousTaskId}`);
   };
@@ -110,6 +152,7 @@ export class BackgroundDownService {
     }
     this.continuousTaskId = info.id;
     this.taskSuspended = false;
+    this.lastSuspendReason = -1;
     hilog.info(0xFF00, "BackgroundDownService", `dataTransfer 长时任务恢复活动 id=${info.id}`);
   };
 
@@ -256,12 +299,25 @@ export class BackgroundDownService {
   }
 
   private async findContinuousTask(context: Context): Promise<backgroundTaskManager.ContinuousTaskInfo | undefined> {
-    const tasks = await backgroundTaskManager.getAllContinuousTasks(context, true);
-    const bundleName = context.applicationInfo.name;
-    return tasks.find((item: backgroundTaskManager.ContinuousTaskInfo): boolean =>
-      item.abilityName === "EntryAbility" &&
-      item.backgroundModes.includes("dataTransfer") &&
-      (item.bundleName === undefined || item.bundleName === bundleName));
+    // getAllContinuousTasks 仅在 API 20+ (HarmonyOS 6.0+) 可用；API 17-19 直接返回 undefined，
+    // 防止 startInternal 在第一步抛出未捕获异常导致整个后台保活任务无法启动。
+    if (deviceInfo.sdkApiVersion < 20) {
+      return undefined;
+    }
+    try {
+      const mode: 'taskKeeping' | 'dataTransfer' = this.shouldUseTaskKeeping() ? 'taskKeeping' : 'dataTransfer';
+      this.activeMode = mode;
+      const tasks = await backgroundTaskManager.getAllContinuousTasks(context, true);
+      const bundleName = context.applicationInfo.name;
+      return tasks.find((item: backgroundTaskManager.ContinuousTaskInfo): boolean =>
+        item.abilityName === "EntryAbility" &&
+        (item.backgroundModes.includes("dataTransfer") || item.backgroundModes.includes("taskKeeping")) &&
+        (item.bundleName === undefined || item.bundleName === bundleName));
+    } catch (err) {
+      hilog.warn(0xFF00, "BackgroundDownService",
+        `查询现有 dataTransfer 长时任务失败，改为直接新建: ${JSON.stringify(err)}`);
+      return undefined;
+    }
   }
 
   private adoptTask(task: backgroundTaskManager.ContinuousTaskInfo): void {
@@ -309,6 +365,23 @@ export class BackgroundDownService {
 
     try {
       const wantAgentObj: WantAgent = await wantAgent.getWantAgent(wantAgentInfo);
+      if (this.shouldUseTaskKeeping()) {
+        try {
+          const tkResult = await backgroundTaskManager.startBackgroundRunning(
+            context,
+            ["taskKeeping"],
+            wantAgentObj
+          );
+          this.activeMode = 'taskKeeping';
+          hilog.info(0xFF00, "BackgroundDownService",
+            `2in1 taskKeeping 长时任务启动成功 notificationId=${tkResult.notificationId}`);
+          return tkResult.notificationId >= 0 ? tkResult.notificationId : 0;
+        } catch (tkErr) {
+          hilog.warn(0xFF00, "BackgroundDownService",
+            `taskKeeping 启动失败，自动回退 dataTransfer: ${JSON.stringify(tkErr)}`);
+        }
+      }
+      this.activeMode = 'dataTransfer';
       const result = await backgroundTaskManager.startBackgroundRunning(
         context,
         ["dataTransfer"],
@@ -335,6 +408,7 @@ export class BackgroundDownService {
    * VPN 没有固定总量，进度在 1..99 之间循环；每次变化都代表隧道仍在处理数据。
    */
   private async updateProgressNotification(advanceHeartbeat: boolean = true): Promise<void> {
+    if (this.activeMode === 'taskKeeping') return;
     if (this.notificationId === undefined || !this.expectedRunning || this.noticePublishing) return;
     this.noticePublishing = true;
     if (advanceHeartbeat) {

@@ -12,17 +12,17 @@
 
 ## 中文
 
-基于 [ClashBox](https://github.com/xiaobaigroup/ClashBox) 的 HarmonyOS 自维护分支，从上游 `1.7.4` 分叉继续维护，当前版本 `2.4.0`，支持 HarmonyOS 5.0.5 (API 17) 及以上系统（已适配 HarmonyOS 7 / API 26）。
+基于 [ClashBox](https://github.com/xiaobaigroup/ClashBox) 维护的 HarmonyOS 客户端分支，当前版本 `2.5.0`，兼容 HarmonyOS 5.0.5 至 HarmonyOS 7.0。
 
-> Release 里提供的是**未签名 HAP**，下载后需要用自己的 HarmonyOS 签名证书重新签名才能安装。
+> Release 仅提供**未签名 HAP** 安装包，下载后需使用个人 HarmonyOS 签名证书重新签名后安装。
 
-### 主要改动
+### 功能概览
 
-- **内核与网络**：升级至 Mihomo `v1.19.36-ohos.r45` 及配套 gVisor，内置最新 MetaCubeX Geo 数据库。接入物理网卡 DNS 同步与防自环过滤、切网/切节点时的 DoH 与 DNS 连接池重置、TUN / Fake-IP 冲突自检、物理网卡识别修复，以及 `ProcessBridge` 的 UID 缓存优化，减少切网、休眠恢复及长连接应用（Telegram、ChatGPT、Gemini 等）的断流与反复重连。
-- **UI 与系统适配**：适配 HarmonyOS 7 原生「沉浸光感」悬浮底栏，低版本系统（API 17–25）和平板侧栏自动回退到传统样式；代理页支持多关键词实时搜索节点；设置内「运行诊断」支持一键复制脱敏报告、查看物理网卡/DNS 自检与一键连通性体检；移除第三方机场账号登录和额度查询代码，整理了配置卡片和添加配置页的排版。
-- **订阅与测速**：修复订阅拉取、URL 首尾空格 404、冷启动误报「核心待重载」等问题；重写一键网络测速，跳过占位信息节点，支持中途取消并缩短单节点超时。
-- **应用内检查更新**：在「设置 → 关于 → 检查更新」可直接查看更新说明与全版本累计下载量，支持一键下载未签名安装包并分享去签名。
-- **本地构建内核**：仓库包含 `libflclash` 的 Go / N-API 封装、Mihomo 与 gVisor 子模块、VPN Extension / TUN / IPC 适配层和构建脚本。预编译 `.so` 不放进 Git，运行构建脚本时会在本地自动编译。
+- **连接与后台稳定性**：内置 Mihomo `v1.19.36` 内核与 Geo 数据库，针对 HarmonyOS 网络切换、后台驻留与内存回收进行了持续优化，支持断线自动恢复与 2in1 设备原生后台保活，并完整兼容 HarmonyOS 5 / 6 / 7。
+- **网络工具与诊断**：提供流媒体与 AI 服务解锁检测、规则匹配测试、今日 / 7 天 / 30 天流量统计、JS 覆写脚本、节点批量延迟测速以及一键快捷分流规则。
+- **多端适配与系统集成**：支持 HarmonyOS 7 原生沉浸光感悬浮底栏（低版本自动回退），适配折叠屏、平板自由多窗与电脑端窗口布局，提供桌面服务卡片、信任 Wi-Fi 自动暂停与节点异常通知。
+- **配置管理与数据备份**：支持链接、剪贴板、相机扫码、相册识码与本地文件导入配置；支持本地 ZIP 完整备份恢复，以及应用内版本更新检查与下载。
+- **问题反馈**：在「设置 → 运行与诊断」与「设置 → 关于」提供免 GitHub 账号的一键反馈入口，可自动生成脱敏的设备与运行诊断报告，也可直接在本仓库提交 Issue。
 
 完整更新记录见 [RELEASE_HISTORY.md](RELEASE_HISTORY.md)。
 
@@ -30,8 +30,8 @@
 
 前往 [Releases](https://github.com/ykandbl/ClashBox-Enhanced/releases/latest) 下载：
 
-- `ClashBox-Enhanced-v2.4.0-unsigned.hap`：未签名安装包，下载后直接签名安装。
-- `ClashBox-Enhanced-v2.4.0-unsigned.hap.gz`：同款包的 gzip 压缩版（体积更小），先 `gunzip` 解压再签名安装。
+- `ClashBox-Enhanced-v2.5.0-unsigned.hap`：未签名安装包，下载后直接签名安装。
+- `ClashBox-Enhanced-v2.5.0-unsigned.hap.gz`：同款包的 gzip 压缩版（体积更小），先 `gunzip` 解压再签名安装。
 
 ### 从源码构建
 
@@ -54,29 +54,22 @@ entry/build/release/outputs/default/entry-default-unsigned.hap
 ### 回归检查
 
 ```bash
-node scripts/audit-public-snapshot.cjs
-node scripts/test-p0-regression.cjs
-node scripts/test-bitz-subscription.cjs
-node scripts/verify-stability-invariants.cjs
-node scripts/test-rpc-socket-lifecycle.cjs
-node scripts/test-node-delay.cjs
-node scripts/test-node-quality.cjs
-node scripts/test-network-safeguards.cjs
+./scripts/run-all-checks.sh
 ```
 
 ## English
 
-A self-maintained fork of [ClashBox](https://github.com/xiaobaigroup/ClashBox) for HarmonyOS, branched from upstream `1.7.4`. Current release is `2.4.0`, supporting HarmonyOS 5.0.5 (API 17) through HarmonyOS 7 (API 26).
+A HarmonyOS fork of [ClashBox](https://github.com/xiaobaigroup/ClashBox). Current version is `2.5.0`, supporting HarmonyOS 5.0.5 through HarmonyOS 7.0.
 
-> Releases ship **unsigned HAP** files. Sign them with your own HarmonyOS signing credentials before installing.
+> Releases distribute **unsigned HAP** packages. Sign them with your own HarmonyOS signing credentials before installation.
 
-### What's in this fork
+### Highlights
 
-- **Core & Networking**: Ships Mihomo `v1.19.36-ohos.r45` with patched gVisor and updated MetaCubeX Geo databases. Syncs physical interface DNS with self-loop filtering, flushes DoH/DNS pools on network handovers and node switches, checks TUN / Fake-IP CIDR overlaps, skips `vpn-tun` during interface lookup, and caches UIDs in `ProcessBridge` to cut down disconnects and stuck long-lived connections (Telegram, ChatGPT, Gemini, etc.).
-- **UI & System Integration**: Supports HarmonyOS 7 native immersive floating tab bar with automatic fallback on API 17–25 and tablet layouts; adds multi-keyword node search on the Proxy tab; upgrades Runtime Diagnostics with clipboard copy, live physical network/DNS health checks, and quick connectivity probes; removes optional provider logins and quota polling; tidies up configuration cards and the add-config sheet.
-- **Subscriptions & Speedtest**: Fixes URL whitespace handling, cold-start reload races, and failed-update recovery; rewrites one-click speedtest with info-node filtering, mid-run cancellation, and shorter per-node timeouts.
-- **In-App Updates**: View release notes and total downloads under `Settings → About → Check Updates`, download the unsigned HAP directly to Downloads, and share it for signing.
-- **Source-built Core**: Includes the Go / N-API `libflclash` wrapper, pinned Mihomo and gVisor submodules, VPN Extension / TUN / IPC glue, and build scripts. Prebuilt `.so` binaries stay out of Git and are compiled locally on demand.
+- **Connection & Background Stability**: Powered by Mihomo `v1.19.36` with updated Geo databases. Includes network handover recovery, background retention and memory management improvements, automatic reconnect, native 2in1 keep-alive, and compatibility across HarmonyOS 5, 6, and 7.
+- **Networking & Diagnostic Tools**: Built-in AI and streaming unlock checks, rule match testing, daily / 7-day / 30-day traffic statistics, JS override scripts, batch node latency tests, and quick routing rules.
+- **Multi-Device & System Integration**: Adapts to HarmonyOS 7 native immersive floating navigation with automatic fallback on earlier versions; supports foldables, tablet freeform windows, desktop layouts, home-screen widgets, trusted Wi-Fi auto-pause, and node anomaly alerts.
+- **Profiles, Backup & Updates**: Import profiles via URL, clipboard, camera QR, album QR, or local YAML; full local ZIP backup and restore; in-app release update checks and unsigned HAP downloads.
+- **Issue Reporting**: Built-in one-tap feedback in `Settings → Runtime Diagnostics` and `Settings → About` (no GitHub account required) with redacted device and runtime diagnostics, alongside GitHub Issues.
 
 See [RELEASE_HISTORY.md](RELEASE_HISTORY.md) for the full changelog.
 
@@ -84,8 +77,8 @@ See [RELEASE_HISTORY.md](RELEASE_HISTORY.md) for the full changelog.
 
 Grab the latest build from [GitHub Releases](https://github.com/ykandbl/ClashBox-Enhanced/releases/latest):
 
-- `ClashBox-Enhanced-v2.4.0-unsigned.hap` — unsigned HAP, ready to sign and install.
-- `ClashBox-Enhanced-v2.4.0-unsigned.hap.gz` — gzip-compressed copy of the same HAP (`gunzip` before signing).
+- `ClashBox-Enhanced-v2.5.0-unsigned.hap` — unsigned HAP, ready to sign and install.
+- `ClashBox-Enhanced-v2.5.0-unsigned.hap.gz` — gzip-compressed copy of the same HAP (`gunzip` before signing).
 
 ### Build from source
 

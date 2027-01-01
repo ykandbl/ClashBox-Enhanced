@@ -30,7 +30,7 @@ export struct QRCodeDialog {
   @Prop QRCodeParam: IQRCodeParam
   @State QRCodeUrl: string = ''
   @State tabOptions: SegmentButtonOptions = SegmentButtonOptions.tab({
-    buttons: [{ text: 'App Linking' }, { text: '通用链接' }] as ItemRestriction<SegmentButtonTextItem>,
+    buttons: [{ text: '订阅链接' }, { text: 'Clash 协议' }] as ItemRestriction<SegmentButtonTextItem>,
     selectedFontColor: Color.White,
     backgroundColor: $r("app.color.FavoriteProxyDivider")
   });
@@ -44,8 +44,8 @@ export struct QRCodeDialog {
   aboutToAppear(): void {
     // 开启背景模糊
     this.isEnableIndexForegroundBlur = true
-    // 拼接 App Linking
-    this.QRCodeUrl = `${APP_LINKING}?configUrl=${this.QRCodeParam.url}&configName=${this.QRCodeParam.name}`
+    // 拼接通用 clash://install-config 深链（支持任意 Clash 客户端及相册识码导入）
+    this.QRCodeUrl = `clash://install-config?url=${encodeURIComponent(this.QRCodeParam.url)}&name=${encodeURIComponent(this.QRCodeParam.name || 'ClashBox')}`
     // 设置 tabs 选择的背景色
     this.tabOptions.selectedBackgroundColor = this.icon_emphasize
     this.tabOptions.fontColor = this.icon_emphasize
@@ -79,13 +79,11 @@ export struct QRCodeDialog {
 
       // 二维码
       Stack({ alignContent: Alignment.Center }) {
-        // App Linking
+        // 默认直接展示原始订阅链接，切换第二项展示 clash://install-config 深链
         if (this.tabSelectedIndexes[0] === 0) {
-          // 二维码内容
-          this.QRCodeBuilder(this.QRCodeUrl)
-        } else if (this.tabSelectedIndexes[0] === 1) {
-          // 二维码内容
           this.QRCodeBuilder(this.QRCodeParam.url)
+        } else {
+          this.QRCodeBuilder(this.QRCodeUrl)
         }
 
         // 应用图标

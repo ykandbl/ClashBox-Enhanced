@@ -12,7 +12,30 @@ import (
 	"github.com/metacubex/mihomo/tunnel/statistic"
 )
 
-const tunReadyResult = "__TUN_READY__"
+const (
+	tunReadyResult   = "__TUN_READY__"
+	tunStalledPrefix = "__TUN_STALLED__:"
+)
+
+func emitTunStall(reason string) {
+	clashControlState.Lock()
+	control := clashControlState.conn
+	clashControlState.Unlock()
+	if control == nil {
+		return
+	}
+	frame := RpcResult{
+		Method: StartClash,
+		Result: tunStalledPrefix + reason,
+	}
+	res, err := json.Marshal(frame)
+	if err != nil {
+		return
+	}
+	if err := writeControlFrame(control, append(res, []byte("EOF")...)); err != nil {
+		log.Println("ipc_go emitTunStall write error:", err)
+	}
+}
 
 // StartClash is a session-scoped streaming RPC.  Keep only the connection for
 // the current VPN session: when Harmony destroys the extension, the peer side
@@ -273,6 +296,13 @@ const (
 	NodeQualityProgress
 	NodeQualityCancel
 	UpdateSystemDns
+	TestRuleMatch
+	TrimMemory
+	QueryTrafficStats
+	ClearTrafficStats
+	GetJsOverride
+	SetJsOverride
+	TestJsOverride
 )
 
 func handleRemoteRequest(request RpcRequest, fn func(RpcResult)) {
@@ -503,6 +533,41 @@ func handleRemoteRequest(request RpcRequest, fn func(RpcResult)) {
 		dnsList, _ := request.Params[0].(string)
 		ApplySystemDns(dnsList)
 		ret.Result = ""
+		fn(ret)
+	case TestRuleMatch:
+		paramsString, _ := request.Params[0].(string)
+		ret.Result = handleRuleMatch(paramsString)
+		fn(ret)
+	case TrimMemory:
+		reason := "rpc_trim"
+		if len(request.Params) > 0 {
+			if r, ok := request.Params[0].(string); ok && r != "" {
+				reason = r
+			}
+		}
+		trimmed := TrimCoreMemory(reason, false)
+		ret.Result = strconv.FormatBool(trimmed)
+		fn(ret)
+	case QueryTrafficStats:
+		days := 1
+		if len(request.Params) > 0 {
+			days = anyToInt(request.Params[0])
+		}
+		ret.Result = handleQueryTrafficStats(days)
+		fn(ret)
+	case ClearTrafficStats:
+		ret.Result = handleClearTrafficStats()
+		fn(ret)
+	case GetJsOverride:
+		ret.Result = handleGetJsOverride()
+		fn(ret)
+	case SetJsOverride:
+		paramsString, _ := request.Params[0].(string)
+		ret.Result = handleSetJsOverride(paramsString)
+		fn(ret)
+	case TestJsOverride:
+		paramsString, _ := request.Params[0].(string)
+		ret.Result = handleTestJsOverride(paramsString)
 		fn(ret)
 	default:
 		ret.Error = "未知请求"

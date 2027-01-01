@@ -47,10 +47,40 @@ struct Backup {
     NavDestination() {
       TopBuilder({
         title: $r('app.string.Backup_Recovery'),
-        pathStack: this.SettingsPageInfos
       })
       // 功能区
-      List({ space: 10 }) {
+      List({ space: 12 }) {
+        // 本地 ZIP 完整备份（包含配置 YAML、偏好设置、规则模板与 JS 覆写脚本）
+        ListItem() {
+          Column() {
+            skipRowList({
+              icons: $r('sys.symbol.archivebox'),
+              title: '导出本地 ZIP 完整备份',
+              subtitle: '打包全部订阅 YAML、设置、自定义规则与 JS 脚本为一个 ZIP 文件',
+              isExperimentalFunction: false
+            })
+              .onClick(() => {
+                void BackupRestoreUtil.exportLocalZip(this.getUIContext().getHostContext()!)
+              })
+            Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
+            skipRowList({
+              icons: $r('sys.symbol.folder'),
+              title: '从本地 ZIP 恢复',
+              subtitle: '选择此前导出的 .zip 备份文件一键还原并重启生效',
+              isExperimentalFunction: false
+            })
+              .onClick(() => {
+                void BackupRestoreUtil.importLocalZip(this.getUIContext().getHostContext()!)
+              })
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Center)
+          .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
+        }
+        .width('100%')
+        .borderRadius(20)
+        .backgroundColor($r('app.color.container_background'))
+
         ListItem() {
           Column() {
             // 备份
@@ -378,7 +408,6 @@ export struct CloudBackup {
       TopBuilder({
         title: $r('app.string.Backup_Recovery'),
         subtitle: $r('app.string.cloud_backup'),
-        pathStack: this.SettingsPageInfos
       })
       List() {
         // 云备份开关

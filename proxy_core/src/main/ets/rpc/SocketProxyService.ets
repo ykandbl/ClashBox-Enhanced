@@ -50,6 +50,60 @@ export interface CoreNodeQualityProgress {
   connections: number
   target: string
 }
+
+export interface CoreRuleMatchResult {
+  matched: boolean
+  mode: string
+  target: string
+  port: number
+  network: string
+  resolvedIp: string
+  ruleType: string
+  rulePayload: string
+  ruleLine: string
+  adapter: string
+  finalNode: string
+  chain: string[]
+  error?: string
+}
+
+export interface CoreTrafficSeriesPoint {
+  label: string
+  up: number
+  down: number
+}
+
+export interface CoreTrafficRankItem {
+  name: string
+  up: number
+  down: number
+  hits: number
+}
+
+export interface CoreTrafficStatsReport {
+  rangeDays: number
+  totalUp: number
+  totalDown: number
+  series: CoreTrafficSeriesPoint[]
+  topOutbounds: CoreTrafficRankItem[]
+  topDomains: CoreTrafficRankItem[]
+}
+
+export interface CoreJsOverrideState {
+  enabled: boolean
+  script: string
+  updatedAt: number
+  lastError: string
+}
+
+export interface CoreJsOverrideTestResult {
+  ok: boolean
+  error?: string
+  logs: string[]
+  proxyCount: number
+  ruleCount: number
+  previewYaml: string
+}
 interface Snapshot{
   connections: ConnectionInfo[]
 }
@@ -255,6 +309,48 @@ export class SocketProxyService implements IClashManager {
   async cancelNodeQuality(): Promise<boolean> {
     const result = await this.sendMessageRequest(ClashRpcType.nodeQualityCancel, [], true, 5000)
     return result === true || result === 'true'
+  }
+
+  async testRuleMatch(target: string, port: number = 443, network: string = 'tcp'): Promise<CoreRuleMatchResult> {
+    const payload = JSON.stringify({ target, port, network })
+    const result = await this.sendMessageRequest(ClashRpcType.testRuleMatch, [payload], true, 8000)
+    return JSON.parse(result as string) as CoreRuleMatchResult
+  }
+
+  async trimMemory(reason: string = 'rpc_trim'): Promise<boolean> {
+    try {
+      const result = await this.sendMessageRequest(ClashRpcType.trimMemory, [reason], true, 4000)
+      return result === true || result === 'true'
+    } catch (_) {
+      return false
+    }
+  }
+
+  async queryTrafficStats(rangeDays: number = 1): Promise<CoreTrafficStatsReport> {
+    const result = await this.sendMessageRequest(ClashRpcType.queryTrafficStats, [rangeDays], true, 6000)
+    return JSON.parse(result as string) as CoreTrafficStatsReport
+  }
+
+  async clearTrafficStats(): Promise<boolean> {
+    const result = await this.sendMessageRequest(ClashRpcType.clearTrafficStats, [], true, 5000)
+    return result === true || result === 'true'
+  }
+
+  async getJsOverride(): Promise<CoreJsOverrideState> {
+    const result = await this.sendMessageRequest(ClashRpcType.getJsOverride, [], true, 5000)
+    return JSON.parse(result as string) as CoreJsOverrideState
+  }
+
+  async setJsOverride(enabled: boolean, script: string): Promise<string> {
+    const payload = JSON.stringify({ enabled, script })
+    const result = await this.sendMessageRequest(ClashRpcType.setJsOverride, [payload], true, 8000)
+    return `${result ?? ''}`
+  }
+
+  async testJsOverride(profileId: string, script: string): Promise<CoreJsOverrideTestResult> {
+    const payload = JSON.stringify({ profileId, script })
+    const result = await this.sendMessageRequest(ClashRpcType.testJsOverride, [payload], true, 8000)
+    return JSON.parse(result as string) as CoreJsOverrideTestResult
   }
 
   async startClash(silent: boolean = false):Promise<boolean>{

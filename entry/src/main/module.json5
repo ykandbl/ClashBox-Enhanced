@@ -34,8 +34,9 @@
         "maxWindowHeight": 4800,
         "exported": true,
         "backgroundModes": [
-          // VPN 保活与合并后的实时网速通知只使用数据传输长时任务。
-          "dataTransfer"
+          // 手机/平板使用 dataTransfer 实况窗保活；2in1 设备自动选用免 ACL 的 taskKeeping。
+          "dataTransfer",
+          "taskKeeping"
         ],
         "skills": [
           {
@@ -83,6 +84,10 @@
       },
       {
         "name": "ohos.permission.GET_NETWORK_INFO"
+      },
+      {
+        // 用于「信任 Wi-Fi 按需暂停 VPN」读取当前 Wi-Fi SSID（普通权限，零受限 ACL）
+        "name": "ohos.permission.GET_WIFI_INFO"
       },
       {
         // 适人握持(动作感知)

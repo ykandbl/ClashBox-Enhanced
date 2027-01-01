@@ -76,12 +76,30 @@ export struct WebCodeEditor {
   }
 
   aboutToDisappear(): void {
-    // 清理编辑器
+    // 离开 YAML 编辑器时显式销毁 JS 实例、卸载页面并释放 ArkWeb 渲染进程与缓存，
+    // 避免 Chromium 引擎与显存长期滞留在主 UI 进程引发内存压力。
     if (this.webController) {
-      this.webController.runJavaScript('window.editorAPI?.destroy()').catch((err: BusinessError) => {
-        this.handleWebConsole(4, err.message)
-      });
+      try {
+        this.webController.runJavaScript('window.editorAPI?.destroy()').catch((err: BusinessError) => {
+          this.handleWebConsole(4, err.message)
+        });
+      } catch (_) {}
+      try {
+        this.webController.removeCache(true);
+      } catch (_) {}
+      try {
+        this.webController.clearHistory();
+      } catch (_) {}
+      try {
+        this.webController.loadUrl('about:blank');
+      } catch (_) {}
+      try {
+        this.webController.terminateRenderProcess();
+      } catch (_) {}
     }
+    try {
+      webview.WebviewController.trimMemoryByPressureLevel(webview.PressureLevel.MEMORY_PRESSURE_LEVEL_CRITICAL);
+    } catch (_) {}
   }
 
   build() {

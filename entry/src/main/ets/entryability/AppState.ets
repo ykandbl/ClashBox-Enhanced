@@ -60,6 +60,11 @@ export class AppConfig {
   switchMode: ProxyMode = ProxyMode.Rule
   /** 连续多次验证当前节点故障后，从已测速的可靠节点中自动切换。 */
   autoFailoverEnabled: boolean = true
+  /** 信任 Wi-Fi 按需断开开关及 SSID 列表（JSON 字符串数组）。 */
+  trustedWifiEnabled: boolean = false
+  trustedWifiSsids: string = JSON.stringify([])
+  /** 节点异常后台提醒开关（默认关闭）。 */
+  proxyAnomalyAlertEnabled: boolean = false
   constructor() {
   }
 }

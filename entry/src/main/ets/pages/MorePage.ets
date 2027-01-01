@@ -61,8 +61,9 @@ struct MorePage {
 
   // 高度断点
   @StorageLink ('currentHeightBreakpoint') heightBp: HeightBreakpoint = 0
-  // 宽度断点
-  @StorageLink ('currentWidthBreakpoint') widthBp: WidthBreakpoint = 1
+  // 宽度断点（折叠屏展开/合盖、平板旋转时迁移当前子页，避免丢状态）
+  @StorageLink ('currentWidthBreakpoint') @Watch('onBreakpointResize') widthBp: WidthBreakpoint = 1
+  private lastWidthBp: WidthBreakpoint = 1
   @Consume curOffsetRemain: number
   // 更多页一级页面顶部标题偏移量
   @Consume curYOffsetMore: number
@@ -94,7 +95,8 @@ struct MorePage {
     }
     .mode(MoreNavMode(this.widthBp, this.heightBp))
     .hideToolBar(true)
-    .navBarWidth(330)
+    .navBarWidth(this.widthBp >= 3 ? 340 : 280)
+    .navBarWidthRange([240, 380])
     .width('100%')
     .height('100%')
   }
@@ -157,7 +159,7 @@ struct MorePage {
             backgroundColor: $r('app.color.background'),
             keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            preferType: SheetType.CENTER,
+            preferType: this.widthBp >= 2 ? SheetType.CENTER : SheetType.BOTTOM,
             onWillDismiss: () => {
               this.isShowSettings = false
               this.isEnableIndexForegroundBlur = false
@@ -245,6 +247,37 @@ struct MorePage {
   }
 
   aboutToAppear() {
+    this.lastWidthBp = this.widthBp
+  }
+
+  private onBreakpointResize(): void {
+    const wasCompact = this.lastWidthBp < 2
+    const isCompact = this.widthBp < 2
+    this.lastWidthBp = this.widthBp
+    if (wasCompact === isCompact) return
+
+    const moreRouteNames = this.moreList.map((item: moreData) => item.name)
+    if (!wasCompact && isCompact) {
+      // 从分栏宽屏折叠回单列手机：把右侧详情页迁入主路由栈，保持浏览不中断
+      const splitNames = this.morePageInfos.getAllPathName()
+      if (splitNames.length > 0) {
+        const top = splitNames[splitNames.length - 1]
+        this.morePageInfos.clear()
+        if (moreRouteNames.includes(top)) {
+          this.pageInfos.pushPathByName(top, null, false)
+        }
+      }
+    } else if (wasCompact && !isCompact) {
+      // 从单列手机展开为折叠屏/平板分栏：把主栈里的更多子页迁到右侧分栏
+      const mainNames = this.pageInfos.getAllPathName()
+      if (mainNames.length > 0) {
+        const top = mainNames[mainNames.length - 1]
+        if (moreRouteNames.includes(top)) {
+          this.pageInfos.pop(false)
+          this.morePageInfos.replacePathByName(top, null, false)
+        }
+      }
+    }
   }
 
   aboutToDisappear() {

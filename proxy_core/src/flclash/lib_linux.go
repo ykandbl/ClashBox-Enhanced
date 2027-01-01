@@ -4,6 +4,7 @@ package main
 
 import "C"
 import (
+	"context"
 	"core/platform"
 	"core/state"
 	t "core/tun"
@@ -76,8 +77,9 @@ type Fd struct {
 }
 
 var (
-	tunListener *sing_tun.Listener
-	fdMap       FdMap
+	tunListener     *sing_tun.Listener
+	tunWatchCancel  context.CancelFunc
+	fdMap           FdMap
 	fdWaitMap   FdWaitMap
 	fdCounter       int64 = 0
 	counter         int64 = 0
@@ -156,20 +158,19 @@ func StartTUNWithReady(fd int, markSocket func(Fd), onReady func(error)) {
 		// })
 		return
 	}
-	// HarmonyOS API 22+ can protect the whole VPN Extension process in one
-	// operation. In that mode no per-socket bridge is needed; keeping it active
-	// would add an ArkTS round trip to every outbound connection. A nil callback
-	// is the explicit signal from the control RPC that process protection is on.
-	if markSocket != nil {
-		log.Infoln("[ClashVPN-DIAG] StartTUN protection=per-fd stack=%s", currentConfig.General.Tun.Stack)
-		initSocketHook(markSocket)
-	} else {
-		log.Infoln("[ClashVPN-DIAG] StartTUN protection=process stack=%s", currentConfig.General.Tun.Stack)
-		removeSocketHook()
-	}
+	// Prefer HarmonyOS Network Kit C API (OH_NetConn_BindSocket, API 12+)
+	// directly inside Go so outbound sockets bypass the TUN without a per-fd
+	// LocalSocket round trip to ArkTS. If native binding fails on a specific
+	// device state, fall back to the existing ArkTS markSocket bridge.
+	log.Infoln("[ClashVPN-DIAG] StartTUN protection=native-netbind-with-fallback stack=%s", currentConfig.General.Tun.Stack)
+	initSocketHook(markSocket)
 	go func() {
 		tunLock.Lock()
 		defer tunLock.Unlock()
+		if tunWatchCancel != nil {
+			tunWatchCancel()
+			tunWatchCancel = nil
+		}
 		f := int(fd)
 		listener, err := t.Start(f, currentConfig.General.Tun.Device, currentConfig.General.Tun.Stack, currentConfig.General.Tun.DNSHijack)
 		if err != nil {
@@ -184,8 +185,14 @@ func StartTUNWithReady(fd int, markSocket func(Fd), onReady func(error)) {
 		if tunListener != nil {
 			log.Infoln("TUN address: %v", tunListener.Address())
 		}
+		watchCtx, cancel := context.WithCancel(context.Background())
+		tunWatchCancel = cancel
+		startTunWatchdog(watchCtx, f, func(reason string) {
+			emitTunStall(reason)
+		})
 		now := time.Now()
 		runTime = &now
+		SchedulePostOpMemoryTrim("start_tun")
 		if onReady != nil {
 			onReady(nil)
 		}
@@ -215,6 +222,11 @@ func StopTun() {
 	defer tunLock.Unlock()
 
 	runTime = nil
+	flushTrafficStatsNow()
+	if tunWatchCancel != nil {
+		tunWatchCancel()
+		tunWatchCancel = nil
+	}
 	// Stop the streaming Go↔VPN Extension control channel before removing
 	// the socket hook. This prevents a late fd callback from the previous
 	// VPN session from being written to a closed Harmony LocalSocket.
@@ -225,6 +237,7 @@ func StopTun() {
 		tunListener = nil
 	}
 	removeSocketHook()
+	SchedulePostOpMemoryTrim("stop_tun")
 }
 
 // setFdProtectionResult is the single completion path for both the current
@@ -266,6 +279,19 @@ func initSocketHook(markSocket func(Fd)) {
 			// creating an IPC request in that case.
 			if currentConfig != nil && string(currentConfig.General.Mode) == "direct" {
 				return
+			}
+
+			// Fast path: bind directly to the active non-VPN physical network
+			// via HarmonyOS Network Kit C API (OH_NetConn_BindSocket). This
+			// avoids crossing LocalSocket to the ArkTS thread on every dial.
+			if bindErr := platform.BindSocketToPhysicalNet(int(fd)); bindErr == nil {
+				return
+			} else if markSocket == nil {
+				protectionError = bindErr
+				log.Warnln("[Protect] native bind failed without fallback fd=%d err=%v", fdInt, bindErr)
+				return
+			} else {
+				log.Debugln("[Protect] native bind fallback to ArkTS fd=%d err=%v", fdInt, bindErr)
 			}
 
 			waitCh := make(chan FdProtectionResult, 1)
@@ -567,5 +593,6 @@ func SetInterfaces(paramsString string) error {
 		}
 	}
 	iface.SetInterfaces(interfaces)
+	platform.InvalidatePhysicalNetCache()
 	return nil
 }

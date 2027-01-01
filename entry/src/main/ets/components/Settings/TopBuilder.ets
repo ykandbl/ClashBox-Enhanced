@@ -12,10 +12,9 @@ struct TopBuilder {
   @State showBackButton: boolean = true
   // 窗口模式区分，true为窗口式，false为普通式
   @StorageProp('WindowMode') windowMode: boolean = false
-  /** 由调用方传入，支持不同路由栈的复用 */
-  // NavPathStack methods update Navigation directly; the title bar only needs
-  // the shared object reference and does not require two-way property binding.
-  @Prop pathStack: NavPathStack
+  /** 默认消费设置页共享的 NavPathStack 引用；调用方也可通过普通属性 pathStack 传入其他路由栈（禁止 @Prop 深拷贝原生 NavPathStack） */
+  @Consume('NavSettingsPathStack') private defaultPathStack: NavPathStack
+  pathStack?: NavPathStack
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
   /** 可选的额外 Builder，用于在标题右侧绘制自定义内容 */
   @BuilderParam extraBuilder?: () => void
@@ -34,7 +33,8 @@ struct TopBuilder {
         .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
         .backgroundColor(this.windowMode ? Color.Transparent : $r('app.color.back'))
         .onClick(() => {
-          this.pathStack.pop(true)
+          const stack = this.pathStack ?? this.defaultPathStack
+          stack.pop(true)
         })
       }
       Column() {

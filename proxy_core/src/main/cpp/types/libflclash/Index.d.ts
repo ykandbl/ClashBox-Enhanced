@@ -7,6 +7,7 @@ export const getVpnOptions: () => string;
 export const setFdMap: (fd: number, status?: number) => void;
 export const stopTun: () => void;
 export const forceGc: () => void;
+export const trimMemory: (reason?: string) => boolean;
 export const validateConfig: (paramsString: string) => Promise<string>;
 export const convertV2RaySubscription: (content: string) => Promise<string>;
 export const updateConfig: (paramsString: string) => Promise<string>;

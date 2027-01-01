@@ -64,6 +64,7 @@ func handleInitClash(homeDirStr string) bool {
 	if !isInit {
 		constant.SetHomeDir(homeDirStr)
 		isInit = true
+		startTrafficStatsCollector()
 	}
 	return isInit
 }
@@ -89,13 +90,11 @@ func handleGetIsInit() bool {
 }
 
 func handleForceGc() {
-	go func() {
-		log.Infoln("[APP] request force GC")
-		runtime.GC()
-	}()
+	TrimCoreMemory("force_gc", true)
 }
 
 func handleShutdown() bool {
+	flushTrafficStatsNow()
 	stopListeners()
 	executor.Shutdown()
 	runtime.GC()

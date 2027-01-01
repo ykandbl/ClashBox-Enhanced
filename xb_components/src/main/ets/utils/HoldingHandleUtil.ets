@@ -1,4 +1,5 @@
 import { motion } from "@kit.MultimodalAwarenessKit";
+import { deviceInfo } from "@kit.BasicServicesKit";
 import { hilog } from "@kit.PerformanceAnalysisKit";
 
 const TAG = 'HoldingHandleUtil';
@@ -17,8 +18,8 @@ class HoldingHandleUtil {
    * @param callback 状态变化时的回调函数
    */
   start(callback: HoldingHandCallback): void {
-    // 检查系统能力
-    if (!canIUse("SystemCapability.MultimodalAwareness.Motion")) {
+    // 检查系统版本与能力（API 20+ 才支持 HoldingHandStatus）
+    if (deviceInfo.sdkApiVersion < 20 || !canIUse("SystemCapability.MultimodalAwareness.Motion")) {
       this.isCapabilityAvailable = false;
       hilog.warn(0x4514, TAG, `当前设备不支持握持检测 API`);
       return;

@@ -97,7 +97,6 @@ struct Kernel {
     NavDestination() {
       TopBuilder({
         title: $r('app.string.kernel'),
-        pathStack: this.SettingsPageInfos
       })
       Column({space:10}) {
         Column({space:8}){

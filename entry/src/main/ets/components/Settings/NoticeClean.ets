@@ -26,7 +26,6 @@ struct NoticeClean {
     NavDestination() {
       TopBuilder({
         title: $r('app.string.Notice'),
-        pathStack: this.SettingsPageInfos
       })
       List({ space: 10 }) {
         ListItem() {

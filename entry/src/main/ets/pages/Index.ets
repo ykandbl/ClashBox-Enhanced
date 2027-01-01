@@ -257,6 +257,7 @@ struct Index {
   @Provide ChartData: number[] | ConvertedUnit[] = []
   // 显示的是更新日志
   @StorageLink('ShowUpdateLog') showUpdateLog: boolean = false
+  @StorageLink('immersiveMaterialReady') immersiveMaterialReady: boolean = false
   // 代理启动的计时文本
   @StorageLink('proxyStartingDuration') proxyStartingDuration: string = ''
   // 速度卡片
@@ -412,10 +413,14 @@ struct Index {
           AppStorage.setOrCreate('crashEvent', [])
         }
 
-        // 无论什么原因关闭，都重置状态
+        // 无论什么原因关闭，都重置状态；仅在用户实际看过更新说明（非首次欢迎页）后才记录已读版本号，
+        // 确保新装和升级两种场景都会完整弹出一次当前版本的更新说明。
+        const wasWelcomeOnboarding = this.uiConfig.isFirstStart
         this.showUpdateLog = false
         this.isShowWelcome = false
-        this.uiConfig.oldVersionCode = AppState.versionCode
+        if (!wasWelcomeOnboarding) {
+          this.uiConfig.oldVersionCode = AppState.versionCode
+        }
 
         // 清空 AppLink 相关状态，避免重复导入
         if (this.appLinkConfigUrl != '') {
@@ -453,7 +458,7 @@ struct Index {
   MainContent() {
     // 主界面
     if (this.uiConfig.tabStyle == 'float' && this.apiVersionEnable) {
-      if (isImmersiveMaterialActive(this.uiConfig.isBlurr) && !Xb_TabBarVertical(this.widthBp, this.heightBp)) {
+      if (this.immersiveMaterialReady && isImmersiveMaterialActive(this.uiConfig.isBlurr) && !Xb_TabBarVertical(this.widthBp, this.heightBp)) {
         // 鸿蒙 7 (API 26+) 系统原生沉浸光感悬浮底栏
         this.ImmersiveFloatTab()
       } else {
@@ -1844,7 +1849,6 @@ struct Index {
   }
 
   onPageHide(): void {
-    PipManager.getInstance().setAutoStart(true)
     hilog.info(0xFF00, "TimertestTag", "#onPageHide")
     if (this.proxyEnabled) {
       this.thePauseTime = new Date().getTime()

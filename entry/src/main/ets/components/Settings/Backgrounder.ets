@@ -1,363 +1,493 @@
-
-import TopBuilder from "./TopBuilder"
-import { hilog } from "@kit.PerformanceAnalysisKit"
-import { theRowCustomDialog, toggleRowList } from "../Common/Common"
-import { UIConfig } from "../../entryability/AppState"
-import { BusinessError } from "@kit.BasicServicesKit"
-import { notificationManager } from "@kit.NotificationKit"
-import { common } from "@kit.AbilityKit"
-import { PageMargin } from "../../common/breakpoint/BreakPoint"
-import { deviceInfo } from '@kit.BasicServicesKit';
+import TopBuilder from './TopBuilder'
+import { LengthMetrics } from '@kit.ArkUI'
+import { BORDER_RADIUS_20 } from '../../common/entity/Constants'
+import { AppConfig, UIConfig } from '../../entryability/AppState'
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit'
+import { notificationManager } from '@kit.NotificationKit'
+import { common } from '@kit.AbilityKit'
+import { hilog } from '@kit.PerformanceAnalysisKit'
+import { PageMargin } from '../../common/breakpoint/BreakPoint'
+import { Xb_ToastUtil } from 'xb_components'
+import ClashViewModel from '../../entryability/ClashViewModel'
+import BackgroundDownService from '../../common/utils/BackgroundDownService'
+import VpnHostBindingUtil from '../../common/utils/VpnHostBindingUtil'
+import TrustedWifiManager from '../../common/utils/TrustedWifiManager'
+import ProxyAnomalyAlertUtil from '../../common/utils/ProxyAnomalyAlertUtil'
+import { cardManager } from '../../common/utils/CardManageUtil'
+import { PipManager } from '../../common/utils/PipManager'
 
 @Component
 struct Backgrounder {
-  // UI控制变量
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
-  // 模拟下载控制变量
-  @State @Watch('onBackgroundValueChange') isDown: boolean = false
-  // 模拟画中画控制变量
-  @State @Watch('onBackgroundValueChange') isPiP: boolean = false
-  // 模拟定位控制变量
-  @State @Watch('onBackgroundValueChange') isLocate: boolean = false
-  // 后台保持控制变量
-  @State @Watch('onBackgroundValueChange') isKeepTask: boolean = false
-  // 模拟定位关闭提示弹窗标题
-  @State theColsedDialogTitle: ResourceStr = $r('app.string.simulate_locate_closed_tips')
-  // 模拟定位关闭提示弹窗内容文本
-  @State closedContentText: ResourceStr = $r('app.string.simulate_locate_closed_content_text')
-  // 模拟启用提示弹窗标题
-  @State theOpenDialogTitle: ResourceStr = $r('app.string.simulate_down_open_tips')
-  // 模拟画中画启用提示弹窗内容文本
-  @State openContentText: ResourceStr = $r('app.string.simulate_down_open_content_text')
+  @StorageLink('appConfig') appConfig: AppConfig = new AppConfig()
   @Consume('NavSettingsPathStack') SettingsPageInfos: NavPathStack
   @Consume('icon_emphasize') icon_emphasize: ResourceColor
-  // 高度断点
-  @StorageLink ('currentHeightBreakpoint') heightBp: HeightBreakpoint = 0
-  // 宽度断点
-  @StorageLink ('currentWidthBreakpoint') widthBp: WidthBreakpoint = 1
+  @StorageLink('currentHeightBreakpoint') heightBp: HeightBreakpoint = 0
+  @StorageLink('currentWidthBreakpoint') widthBp: WidthBreakpoint = 1
+
+  @State notificationEnabled: boolean = false
+  @State taskRunning: boolean = false
+  @State taskSuspended: boolean = false
+  @State taskModeLabel: string = 'dataTransfer 实况窗'
+  @State suspendReasonText: string = ''
+  @State hostBound: boolean = false
+  @State vpnRunning: boolean = false
+  @State isPiP: boolean = false
+  @State anomalyAlertEnabled: boolean = false
+  @State trustedWifiEnabled: boolean = false
+  @State trustedSsids: string[] = []
+  @State currentWifiSsid: string = ''
+  @State wifiInput: string = ''
+  @State refreshing: boolean = false
 
   private context = this.getUIContext().getHostContext()! as common.UIAbilityContext
 
-  build() {
-    NavDestination() {
-      TopBuilder({
-        title: $r('app.string.Backgrounder'),
-        pathStack: this.SettingsPageInfos
-      })
-      List({space: 10}) {
-        // 任务保持
-        if (deviceInfo.deviceType === 'tablet' || deviceInfo.deviceType === '2in1') {
-          ListItem() {
-            Row() {
-              toggleRowList({
-                icons: $r('sys.symbol.lock_filled_arrow_counterclockwise'),
-                title: $r('app.string.keep_task'),
-              }) {
-                Toggle({ type: ToggleType.Switch, isOn: $$this.isKeepTask })
-                  .selectedColor(this.icon_emphasize)
-                  .margin({right: 12})
-                  .hitTestBehavior(HitTestMode.None)
-              }
-            }
-          }
-          .onClick(() => {
-            // 开启任务保持并关闭模拟定位
-            this.isKeepTask = !this.isKeepTask
-            if (this.isKeepTask) {
-              this.isLocate = false
-            }
-          })
+  aboutToAppear(): void {
+    this.isPiP = this.uiConfig.backgroundPiPModel
+    this.anomalyAlertEnabled = this.appConfig.proxyAnomalyAlertEnabled === true
+    this.trustedWifiEnabled = TrustedWifiManager.isEnabled()
+    this.trustedSsids = TrustedWifiManager.getSsids()
+    void this.refreshStatus()
+  }
+
+  private async refreshStatus(): Promise<void> {
+    this.refreshing = true
+    this.vpnRunning = ClashViewModel.vpnStarted
+    const info = BackgroundDownService.getStatusInfo()
+    this.taskRunning = info.running
+    this.taskSuspended = info.suspended
+    this.taskModeLabel = info.modeLabel
+    this.suspendReasonText = info.suspendReasonText
+    this.hostBound = VpnHostBindingUtil.isBound()
+    this.trustedWifiEnabled = TrustedWifiManager.isEnabled()
+    this.trustedSsids = TrustedWifiManager.getSsids()
+    try {
+      this.notificationEnabled = await notificationManager.isNotificationEnabled()
+      this.uiConfig.Enablednotice = this.notificationEnabled
+    } catch (_) {
+      this.notificationEnabled = false
+    }
+    try {
+      this.currentWifiSsid = await TrustedWifiManager.refreshCurrentSsid()
+    } catch (_) {
+      this.currentWifiSsid = ''
+    } finally {
+      this.refreshing = false
+    }
+  }
+
+  private async enableNotification(): Promise<void> {
+    try {
+      const enabled = await notificationManager.isNotificationEnabled()
+      if (enabled) {
+        this.notificationEnabled = true
+        this.uiConfig.Enablednotice = true
+        Xb_ToastUtil.showToast({ message: '通知权限已开启', duration: 1500 })
+        return
+      }
+      if (!this.uiConfig.isRequestNotification) {
+        this.uiConfig.isRequestNotification = true
+        await notificationManager.requestEnableNotification(this.context)
+        await this.refreshStatus()
+        return
+      }
+      this.openSystemAppSettings()
+    } catch (err) {
+      const error = err as BusinessError
+      hilog.warn(0xFF00, 'Backgrounder', `请求通知权限失败 code=${error.code}, msg=${error.message}`)
+      Xb_ToastUtil.showToast({ message: '请前往系统通知设置开启 ClashBox 通知权限', duration: 2200 })
+    }
+  }
+
+  private async restartKeepaliveTask(): Promise<void> {
+    if (!ClashViewModel.vpnStarted) {
+      Xb_ToastUtil.showToast({ message: '请先在主页启动代理后再恢复保活', duration: 1800 })
+      return
+    }
+    const ok = await BackgroundDownService.start(this.context)
+    await this.refreshStatus()
+    Xb_ToastUtil.showToast({
+      message: ok ? '后台保活任务已恢复' : '保活启动失败，请确认已开启通知权限',
+      duration: 2000
+    })
+  }
+
+  private togglePiP(enabled: boolean): void {
+    this.isPiP = enabled
+    this.uiConfig.backgroundPiPModel = enabled
+    this.uiConfig.Enablebackgrounder = enabled || this.uiConfig.backgroundDownModel
+    try {
+      if (enabled && ClashViewModel.vpnStarted) {
+        if (deviceInfo.deviceType === 'tablet') {
+          PipManager.getInstance().updateContentSize(80, 30)
         }
-        // 模拟定位
-        ListItem() {
-          Row() {
-            toggleRowList({
-              icons: $r('sys.symbol.compass_circle'),
-              title: $r('app.string.simulate_locate'),
-              subtitle: $r('app.string.simulate_locate_subtitle')
-            }) {
-              Toggle({ type: ToggleType.Switch, isOn: $$this.isLocate })
-                .selectedColor(this.icon_emphasize)
-                .margin({right: 12})
-                .hitTestBehavior(HitTestMode.None)
-            }
-          }
-        }.onClick(() => {
-          if(this.isLocate) {
-            // 打开模拟定位关闭提示弹窗
-            if(!this.isDown && !this.isDown) {
-              this.closeDialogController.open()
-            }
-          } else {
-            // 关闭模拟下载并开启模拟定位
-            this.isDown = false
-            this.isKeepTask = false
-            this.noticePermission('locate')
-          }
-        })
-        // 模拟画中画
-        ListItem() {
-          Row() {
-            toggleRowList({
-              icons: $r('sys.symbol.media_center'),
-              title: $r('app.string.simulate_pip'),
-              subtitle: $r('app.string.simulate_pip_subtitle'),
-            }) {
-              Toggle({ type: ToggleType.Switch, isOn: $$this.isPiP })
-                .selectedColor(this.icon_emphasize)
-                .hitTestBehavior(HitTestMode.None)
-                .margin({right: 12})
-            }
-          }
-        }.onClick(() => {
-          if (this.isPiP) {
-            // 关闭模拟画中画
-            this.isPiP = false
-          } else {
-            this.isPiP = true
-          }
-        })
-        // 模拟下载
-        ListItem() {
-          Row() {
-            toggleRowList({
-              icons: $r('sys.symbol.circle_and_arrow_down'),
-              title: $r('app.string.simulate_down'),
-              subtitle: $r('app.string.simulate_down_subtitle'),
-            }) {
-              Toggle({ type: ToggleType.Switch, isOn: $$this.isDown })
-                .selectedColor(this.icon_emphasize)
-                .hitTestBehavior(HitTestMode.None)
-                .margin({right: 12})
-            }
-          }
-        }.onClick(() => {
-          if(this.isDown) {
-            // 模拟下载关闭
-            this.isDown = false
-          } else {
-            // 打开模拟下载启用提示弹窗
-            this.openDialogController.open()
-          }
-        })
-        // 提示
-        ListItem() {
-          Text() {
-            Span($r('app.string.backgrounder_tips'))
-            Span($r('app.string.backgrounder_tips_3'))
-            if (deviceInfo.deviceType === 'tablet' || deviceInfo.deviceType === '2in1') {
-              Span($r('app.string.backgrounder_tips_2'))
-            }
-          }
-          .fontWeight(FontWeight.Normal)
-          .fontSize(15)
+        PipManager.getInstance().init(this.context)
+        PipManager.getInstance().setAutoStart(true)
+      } else {
+        PipManager.getInstance().setAutoStart(false)
+        if (!enabled) {
+          PipManager.getInstance().stopPip()
         }
       }
+    } catch (err) {
+      hilog.warn(0xFF00, 'Backgrounder', `切换画中画保活失败: ${JSON.stringify(err)}`)
+    }
+    Xb_ToastUtil.showToast({
+      message: enabled ? '已开启画中画保活，返回桌面自动挂小窗防杀' : '已关闭画中画保活',
+      duration: 2000
+    })
+  }
+
+  private async toggleAnomalyAlert(enabled: boolean): Promise<void> {
+    this.anomalyAlertEnabled = enabled
+    this.appConfig.proxyAnomalyAlertEnabled = enabled
+    AppStorage.setOrCreate('appConfig', this.appConfig)
+    AppStorage.set('appConfig', this.appConfig)
+    cardManager.setAppConfig(this.appConfig)
+    if (!enabled) {
+      await ProxyAnomalyAlertUtil.clearAlert()
+      return
+    }
+    if (!this.notificationEnabled) {
+      await this.enableNotification()
+    }
+  }
+
+  private addTrustedWifi(raw: string): void {
+    const ok = TrustedWifiManager.addSsid(raw)
+    if (!ok) {
+      Xb_ToastUtil.showToast({ message: 'Wi-Fi 名称无效或已存在', duration: 1600 })
+      return
+    }
+    this.trustedSsids = TrustedWifiManager.getSsids()
+    this.wifiInput = ''
+    Xb_ToastUtil.showToast({ message: `已添加受信任 Wi-Fi：${raw.trim()}`, duration: 1600 })
+  }
+
+  private openSystemAppSettings(): void {
+    this.context.startAbility({
+      bundleName: 'com.huawei.hmos.settings',
+      abilityName: 'com.huawei.hmos.settings.MainAbility',
+      uri: 'application_info_entry',
+      parameters: {
+        pushParams: this.context.applicationInfo.name
+      }
+    }).catch((err: BusinessError) => {
+      hilog.error(0xFF00, 'Backgrounder', `跳转系统应用设置失败 code=${err.code}, msg=${err.message}`)
+      Xb_ToastUtil.showToast({ message: '请前往系统通知设置开启 ClashBox 权限', duration: 2500 })
+    })
+  }
+
+  private taskStatusText(): string {
+    if (!this.vpnRunning) return '待代理启动后自动运行'
+    if (this.taskSuspended) return this.suspendReasonText || '已被系统暂挂'
+    return this.taskRunning ? `运行中（${this.taskModeLabel}）` : '未运行（建议点下方恢复）'
+  }
+
+  private taskStatusColor(): ResourceColor {
+    if (!this.vpnRunning) return $r('sys.color.font_secondary')
+    if (this.taskSuspended) return '#D9822B'
+    return this.taskRunning ? '#20A464' : '#E84040'
+  }
+
+  build() {
+    NavDestination() {
+      Column() {
+        TopBuilder({
+          title: '后台保活',
+        })
+
+        List({ space: 12 }) {
+          // 1. 实时保活与进程防杀状态卡片
+          ListItem() {
+            Column({ space: 12 }) {
+              Row() {
+                Text('当前保活状态')
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor($r('sys.color.font_primary'))
+                Blank()
+                Text(this.refreshing ? '刷新中…' : '刷新')
+                  .fontSize(13)
+                  .fontColor(this.icon_emphasize)
+                  .onClick(() => {
+                    void this.refreshStatus()
+                  })
+              }
+              .width('100%')
+
+              Row() {
+                Text('系统长时任务')
+                  .fontSize(14)
+                  .fontColor($r('sys.color.font_secondary'))
+                Blank()
+                Text(this.taskStatusText())
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.taskStatusColor())
+              }
+              .width('100%')
+
+              Row().height(0.5).backgroundColor($r('app.color.divider')).width('100%')
+
+              Row() {
+                Text('VPN 进程防杀绑定')
+                  .fontSize(14)
+                  .fontColor($r('sys.color.font_secondary'))
+                Blank()
+                Text(!this.vpnRunning ? '待启动' : (this.hostBound ? '已绑定降权（断连自愈）' : '同步中'))
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(!this.vpnRunning ? $r('sys.color.font_secondary') : (this.hostBound ? '#20A464' : '#D9822B'))
+              }
+              .width('100%')
+
+              Row().height(0.5).backgroundColor($r('app.color.divider')).width('100%')
+
+              Row() {
+                Text('通知权限（保活必备）')
+                  .fontSize(14)
+                  .fontColor($r('sys.color.font_secondary'))
+                Blank()
+                Text(this.notificationEnabled ? '已开启' : '未开启')
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.notificationEnabled ? '#20A464' : '#E84040')
+              }
+              .width('100%')
+
+              if (!this.notificationEnabled || (this.vpnRunning && (!this.taskRunning || this.taskSuspended))) {
+                Row({ space: 10 }) {
+                  if (!this.notificationEnabled) {
+                    Button('开启通知权限')
+                      .layoutWeight(1)
+                      .height(36)
+                      .fontSize(13)
+                      .fontColor(Color.White)
+                      .backgroundColor(this.icon_emphasize)
+                      .onClick(() => {
+                        void this.enableNotification()
+                      })
+                  }
+                  if (this.vpnRunning && (!this.taskRunning || this.taskSuspended)) {
+                    Button('恢复保活任务')
+                      .layoutWeight(1)
+                      .height(36)
+                      .fontSize(13)
+                      .fontColor(this.icon_emphasize)
+                      .backgroundColor($r('app.color.settings_container_background'))
+                      .onClick(() => {
+                        void this.restartKeepaliveTask()
+                      })
+                  }
+                }
+                .width('100%')
+              }
+            }
+            .width('100%')
+            .padding(16)
+          }
+          .backgroundColor($r('app.color.container_background'))
+          .borderRadius(BORDER_RADIUS_20)
+
+          // 2. 强保活与异常提醒开关
+          ListItem() {
+            Column() {
+              Row({ space: 12 }) {
+                SymbolGlyph($r('sys.symbol.media_center'))
+                  .fontSize(22)
+                  .fontColor([this.icon_emphasize])
+                Column({ space: 3 }) {
+                  Text('画中画强保活')
+                    .fontSize(15.5)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('sys.color.font_primary'))
+                  Text('代理运行时切回桌面自动挂起极小画中画，大幅降低系统杀后台概率')
+                    .fontSize(12)
+                    .lineHeight(17)
+                    .fontColor($r('sys.color.font_secondary'))
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                Toggle({ type: ToggleType.Switch, isOn: this.isPiP })
+                  .selectedColor(this.icon_emphasize)
+                  .onChange((isOn: boolean) => {
+                    this.togglePiP(isOn)
+                  })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+
+              Row().height(0.5).backgroundColor($r('app.color.divider')).margin({ left: 50, right: 16 })
+
+              Row({ space: 12 }) {
+                SymbolGlyph($r('sys.symbol.bell'))
+                  .fontSize(22)
+                  .fontColor([this.icon_emphasize])
+                Column({ space: 3 }) {
+                  Text('节点异常后台提醒')
+                    .fontSize(15.5)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('sys.color.font_primary'))
+                  Text('当前节点连续检测不可用时发送通知提醒，恢复或切换后自动撤回')
+                    .fontSize(12)
+                    .lineHeight(17)
+                    .fontColor($r('sys.color.font_secondary'))
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                Toggle({ type: ToggleType.Switch, isOn: this.anomalyAlertEnabled })
+                  .selectedColor(this.icon_emphasize)
+                  .onChange((isOn: boolean) => {
+                    void this.toggleAnomalyAlert(isOn)
+                  })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+            }
+          }
+          .backgroundColor($r('app.color.container_background'))
+          .borderRadius(BORDER_RADIUS_20)
+
+          // 3. 信任 Wi-Fi 按需暂停 VPN
+          if (TrustedWifiManager.isWifiApiAvailable()) {
+            ListItem() {
+              Column({ space: 12 }) {
+                Row({ space: 12 }) {
+                  SymbolGlyph($r('sys.symbol.wifi'))
+                    .fontSize(22)
+                    .fontColor([this.icon_emphasize])
+                  Column({ space: 3 }) {
+                    Text('信任 Wi-Fi 自动暂停代理')
+                      .fontSize(15.5)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('sys.color.font_primary'))
+                    Text('连上家或公司等已部署旁路由的 Wi-Fi 时自动断开本机 VPN')
+                      .fontSize(12)
+                      .lineHeight(17)
+                      .fontColor($r('sys.color.font_secondary'))
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+
+                  Toggle({ type: ToggleType.Switch, isOn: this.trustedWifiEnabled })
+                    .selectedColor(this.icon_emphasize)
+                    .onChange((isOn: boolean) => {
+                      this.trustedWifiEnabled = isOn
+                      TrustedWifiManager.setEnabled(isOn)
+                    })
+                }
+                .width('100%')
+
+                if (this.trustedWifiEnabled) {
+                  Row({ space: 8 }) {
+                    Text(this.currentWifiSsid ? `当前 Wi-Fi：${this.currentWifiSsid}` : '当前未连接 Wi-Fi')
+                      .fontSize(12.5)
+                      .fontColor($r('sys.color.font_secondary'))
+                      .layoutWeight(1)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+                    if (this.currentWifiSsid && !this.trustedSsids.includes(this.currentWifiSsid)) {
+                      Button('添加当前 Wi-Fi')
+                        .height(30)
+                        .fontSize(12)
+                        .fontColor(Color.White)
+                        .backgroundColor(this.icon_emphasize)
+                        .onClick(() => {
+                          this.addTrustedWifi(this.currentWifiSsid)
+                        })
+                    }
+                  }
+                  .width('100%')
+
+                  Row({ space: 8 }) {
+                    TextInput({ text: this.wifiInput, placeholder: '手动输入 Wi-Fi 名称 (SSID)' })
+                      .layoutWeight(1)
+                      .height(36)
+                      .fontSize(13)
+                      .backgroundColor($r('app.color.settings_container_background'))
+                      .borderRadius(10)
+                      .onChange((val: string) => {
+                        this.wifiInput = val
+                      })
+                    Button('添加')
+                      .height(36)
+                      .fontSize(13)
+                      .fontColor(this.icon_emphasize)
+                      .backgroundColor($r('app.color.settings_container_background'))
+                      .onClick(() => {
+                        this.addTrustedWifi(this.wifiInput)
+                      })
+                  }
+                  .width('100%')
+
+                  if (this.trustedSsids.length > 0) {
+                    Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) } }) {
+                      ForEach(this.trustedSsids, (ssid: string) => {
+                        Row({ space: 6 }) {
+                          Text(ssid)
+                            .fontSize(12.5)
+                            .fontColor($r('sys.color.font_primary'))
+                          Text('×')
+                            .fontSize(14)
+                            .fontWeight(FontWeight.Bold)
+                            .fontColor($r('sys.color.font_secondary'))
+                            .onClick(() => {
+                              TrustedWifiManager.removeSsid(ssid)
+                              this.trustedSsids = TrustedWifiManager.getSsids()
+                            })
+                        }
+                        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                        .backgroundColor($r('app.color.settings_container_background'))
+                        .borderRadius(12)
+                      }, (ssid: string) => ssid)
+                    }
+                    .width('100%')
+                  }
+                }
+              }
+              .width('100%')
+              .padding(16)
+            }
+            .backgroundColor($r('app.color.container_background'))
+            .borderRadius(BORDER_RADIUS_20)
+          }
+
+          // 4. 简明防杀后台建议
+          ListItem() {
+            Column({ space: 6 }) {
+              Text('防杀后台建议')
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('sys.color.font_primary'))
+              Text('1. 保持本应用通知权限开启，系统才会保留代理长时保活实况窗并联动降低 VPN 进程被杀优先级。\n2. 在最近任务页下拉卡片给 ClashBox 上锁；若仍频繁掉后台，开启上方「画中画强保活」。')
+                .fontSize(12.5)
+                .lineHeight(20)
+                .fontColor($r('sys.color.font_secondary'))
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+            .padding({ left: 8, right: 8, top: 2, bottom: 16 })
+          }
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .contentEndOffset(72)
+        .padding({ left: PageMargin(this.widthBp, this.heightBp), right: PageMargin(this.widthBp, this.heightBp) })
+      }
       .width('100%')
-      .contentEndOffset(72)
-      .alignListItem(ListItemAlign.Center)
-      .padding({ left: PageMargin(this.widthBp, this.heightBp), right: PageMargin(this.widthBp, this.heightBp) })
+      .height('100%')
     }
     .hideTitleBar(true)
     .backgroundColor($r('app.color.background'))
     .onBackPressed(() => {
-      this.SettingsPageInfos.clear();
-      return true;
+      this.SettingsPageInfos.pop(true)
+      return true
     })
   }
-
-  /**
-   * 关闭模拟定位提示弹窗控制器
-   */
-  closeDialogController: CustomDialogController = new CustomDialogController({
-    builder: theRowCustomDialog({
-      theDialogTitle: this.theColsedDialogTitle,
-      contentText: this.closedContentText,
-      cancel: ()=> { this.oncloseCancel() },
-      confirm: ()=> { this.oncloseAccept() },
-      leftButton: this.closedBuilder
-    }),
-  })
-  /**
-   * 模拟定位关闭提示弹窗左按钮
-   */
-  @Builder
-  closedBuilder() {
-    Button($r('app.string.close'))
-      .backgroundColor($r('app.color.container_background'))
-      .width('100%')
-      .height(39)
-      .fontColor(Color.Red)
-  }
-  // 模拟定位关闭提示弹窗-取消
-  oncloseCancel() {
-    // 将模拟定位设置为 true
-    this.isLocate = true
-  }
-  // 模拟定位关闭提示弹窗-关闭
-  oncloseAccept() {
-    // 将模拟定位设置为 false
-    this.isLocate = false
-    hilog.info(0xFF00, "BackgrounderSwitchtestTag", "模拟定位设置为: %{public}s", this.isLocate)
-    // 关闭模拟定位逻辑处理
-    hilog.info(0xFF00, "BackgroundertestTag", "模拟定位正在关闭")
-    this.uiConfig.backgroundLocateModel = false
-  }
-
-  /**
-   * 启用模拟模拟下载提示弹窗控制器
-   */
-  openDialogController: CustomDialogController = new CustomDialogController({
-    builder: theRowCustomDialog({
-      theDialogTitle: this.theOpenDialogTitle,
-      contentText: this.openContentText,
-      cancel: ()=> { this.onopenCancel() },
-      confirm: ()=> { this.onopenAccept() }
-    }),
-  })
-  // 模拟下载启用提示弹窗-取消
-  onopenCancel() {
-    // 将模拟下载设置为 false
-    this.isDown = false
-    hilog.info(0xFF00, "BackgrounderSwitchtestTag", "模拟下载设置为: %{public}s", this.isDown)
-  }
-  // 模拟下载启用提示弹窗-启用
-  onopenAccept() {
-    // 关闭其它两个模拟
-    if(this.isLocate) {
-      // 关闭模拟定位
-      this.oncloseAccept()
-    }
-    hilog.info(0xFF00, "BackgroundertestTag", "模拟下载正在开启")
-    this.noticePermission('down')
-  }
-
-  toDialogController: CustomDialogController = new CustomDialogController({
-    builder: theRowCustomDialog({
-      theDialogTitle: $r('app.string.notice_request_to_settings'),
-      contentText: $r('app.string.notice_request_to_settings_text'),
-      cancel: ()=> {
-        this.uiConfig.Enablednotice = false
-        this.isLocate = false
-      },
-      confirm: ()=> {
-        this.handleToSettings()
-      },
-      leftButton: this.toBuilder
-    }),
-  })
-
-  @Builder
-  toBuilder() {
-    Button($r('app.string.to'))
-      .backgroundColor($r('app.color.container_background'))
-      .width('100%')
-      .height(39)
-      .fontColor(this.icon_emphasize)
-  }
-
-
-  aboutToAppear(): void {
-    // 初始化开关状态
-    this.isLocate = this.uiConfig.backgroundLocateModel
-    this.isKeepTask = this.uiConfig.backgroundKeepTask
-    this.isDown = this.uiConfig.backgroundDownModel
-    this.isPiP = this.uiConfig.backgroundPiPModel
-  }
-
-  aboutToDisappear(): void {
-    this.onBackgroundValueChange()
-  }
-
-  onBackgroundValueChange() {
-    // 持久化开关状态
-    this.uiConfig.backgroundLocateModel = this.isLocate
-    this.uiConfig.backgroundKeepTask = this.isKeepTask
-    this.uiConfig.backgroundDownModel = this.isDown
-    this.uiConfig.backgroundPiPModel = this.isPiP
-    // 改变后台运行全局变量的状态
-    if(this.isKeepTask || this.isDown || this.isPiP || this.isLocate) {
-      this.uiConfig.Enablebackgrounder = true
-    } else {
-      this.uiConfig.Enablebackgrounder = false
-    }
-  }
-
-  async noticePermission(id: 'down' | 'locate') {
-    try {
-      // 先获取最新权限状态
-      const currentStatus = await notificationManager.isNotificationEnabled()
-      if (currentStatus) {
-        // 已有权限时通知开关启用或关闭
-        // 显示通知设置 显式动画
-        this.getUIContext()?.animateTo({
-          duration: this.uiConfig.animationSpeed,
-        }, () => {
-          if (!this.isLocate && id === 'locate') {
-            this.isLocate = true
-          }
-          if (!this.isDown && id === 'down') {
-            this.isDown = true
-          }
-          this.uiConfig.Enablednotice = true
-        })
-
-      } else {
-        // 没有授权时
-        this.uiConfig.Enablednotice = false
-        if (!this.uiConfig.isRequestNotification) {
-          // 首次请求权限
-          try {
-            await notificationManager.requestEnableNotification(this.context)
-            this.uiConfig.isRequestNotification = true
-            // 显示通知设置 显式动画
-            this.getUIContext()?.animateTo({
-              duration: this.uiConfig.animationSpeed,
-            }, () => {
-              if (!this.isLocate && id === 'locate') {
-                this.isLocate = true
-              }
-              if (!this.isDown && id === 'down') {
-                this.isDown = true
-              }
-              this.uiConfig.Enablednotice = true
-            })
-          } catch (err) {
-            if ((err as BusinessError).code === 1600004) {
-              hilog.error(0xFF00, "BackgrounderSwitchtestTag",'用户拒绝授权')
-              this.uiConfig.Enablednotice = false
-              this.isLocate = false
-              this.isDown = false
-              this.uiConfig.isRequestNotification = true
-            }
-          }
-        } else {
-          // 已请求过权限且通知开关,模拟定位、模拟下载开关均未启用，进入跳转设置
-          if(!this.uiConfig.Enablednotice) {
-            this.toDialogController.open()
-          }
-        }
-      }
-    } catch (err) {
-      hilog.error(0xFF00, "BackgrounderSwitchtestTag", `Toggle Error: ${(err as BusinessError).code}, ${(err as BusinessError).message}`);
-    }
-  }
-
-  /**
-   *  跳转至设置界面开启通知权限
-   */
-  handleToSettings() {
-    this.context.startAbility({
-      bundleName: 'com.huawei.hmos.settings', // 系统设置界面的包名 （固定）
-      abilityName: 'com.huawei.hmos.settings.MainAbility', // 系统设置的Ability的名字（固定）
-      uri: "application_info_entry", // 系统设置的界面 （固定）
-      parameters: {
-        pushParams: this.context.applicationInfo.name // 包名
-      }
-    }).catch((err: BusinessError) => {
-      console.error(`跳转至设置失败, code：${err.code} message: ${err.message}`)
-    })
-  }
-
 }
+
 export default Backgrounder

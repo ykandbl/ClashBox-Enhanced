@@ -374,4 +374,53 @@ test('FormCardConstant BUNDLE_NAME matches AppScope/app.json5 bundleName', () =>
   assert.equal(cardConst.BUNDLE_NAME, appJson.app.bundleName);
 });
 
+test('API 17-25 cold-start, keepalive, and Settings Back-button crash guards remain intact', () => {
+  const topBuilder = fs.readFileSync(path.join(root, 'entry/src/main/ets/components/Settings/TopBuilder.ets'), 'utf8');
+  assert.ok(!/@Prop\s+pathStack\s*:\s*NavPathStack/.test(topBuilder), 'TopBuilder must not @Prop-clone NavPathStack');
+
+  const immersive = fs.readFileSync(path.join(root, 'entry/src/main/ets/common/utils/ImmersiveMaterialUtil.ets'), 'utf8');
+  assert.ok(!/^\s*import\s+\{\s*uiMaterial\s*\}/m.test(immersive), 'ImmersiveMaterialUtil must not statically import API 26 uiMaterial');
+  assert.ok(immersive.includes("import('./ImmersiveMaterialApi26')"), 'ImmersiveMaterialUtil must dynamically load API 26 helper');
+
+  const holding = fs.readFileSync(path.join(root, 'entry/src/main/ets/common/utils/HoldingHandleUtil.ets'), 'utf8');
+  assert.ok(!/=\s*motion\.HoldingHandStatus\./.test(holding), 'HoldingHandleUtil must not access API 20 HoldingHandStatus at module load');
+
+  const bgDown = fs.readFileSync(path.join(root, 'entry/src/main/ets/common/utils/BackgroundDownService.ets'), 'utf8');
+  assert.ok(bgDown.includes('sdkApiVersion < 20'), 'BackgroundDownService must guard API 20 getAllContinuousTasks');
+});
+
+test('VPN stability, zero-ACL, memory control, and new utilities guards remain intact', () => {
+  const modJson = fs.readFileSync(path.join(root, 'entry/src/main/module.json5'), 'utf8');
+  assert.ok(!modJson.includes('USE_FRAUD_APP_PICKER'), 'Default HAP must remain zero restricted ACL');
+  assert.ok(!modJson.includes('KEEP_BACKGROUND_RUNNING_SYSTEM'), 'Default HAP must remain zero restricted ACL');
+  assert.ok(modJson.includes('ohos.permission.GET_WIFI_INFO'), 'Trusted Wi-Fi requires normal GET_WIFI_INFO permission');
+
+  const vpnAbility = fs.readFileSync(path.join(root, 'entry/src/main/ets/entryability/ClashVpnAbility.ets'), 'utf8');
+  assert.ok(vpnAbility.includes('onConnect('), 'ClashVpnAbility must implement onConnect for oom_score_adj binding');
+  assert.ok(vpnAbility.includes('onMemoryLevel'), 'ClashVpnAbility must respond to memory pressure');
+
+  const entryAbility = fs.readFileSync(path.join(root, 'entry/src/main/ets/entryability/EntryAbility.ets'), 'utf8');
+  assert.ok(entryAbility.includes('onMemoryLevel('), 'EntryAbility must implement onMemoryLevel');
+  assert.ok(entryAbility.includes('isInFreeWindowMode'), 'EntryAbility must handle freeform window avoidance');
+
+  const codeEditor = fs.readFileSync(path.join(root, 'entry/src/main/ets/components/Common/CodeEditor.ets'), 'utf8');
+  assert.ok(codeEditor.includes('terminateRenderProcess'), 'CodeEditor must release ArkWeb render process on disappear');
+
+  const libLinux = fs.readFileSync(path.join(root, 'proxy_core/src/flclash/lib_linux.go'), 'utf8');
+  assert.ok(libLinux.includes('BindSocketToPhysicalNet'), 'Go socket hook must prefer native OH_NetConn_BindSocket');
+  assert.ok(libLinux.includes('startTunWatchdog'), 'Go TUN startup must launch TUN stall watchdog');
+
+  const routeMap = fs.readFileSync(path.join(root, 'entry/src/main/resources/base/profile/route_map.json'), 'utf8');
+  assert.ok(routeMap.includes('"rule_test"'), 'route_map must register rule_test');
+  assert.ok(routeMap.includes('"service_unlock"'), 'route_map must register service_unlock');
+  assert.ok(routeMap.includes('"traffic_stats"'), 'route_map must register traffic_stats');
+  assert.ok(routeMap.includes('"JsOverride"'), 'route_map must register JsOverride');
+
+  const backupUtil = fs.readFileSync(path.join(root, 'entry/src/main/ets/common/utils/BackupRestoreUtil.ets'), 'utf8');
+  assert.ok(backupUtil.includes('exportLocalZip') && backupUtil.includes('importLocalZip'), 'BackupRestoreUtil must support local ZIP backup/restore');
+
+  const configAdd = fs.readFileSync(path.join(root, 'entry/src/main/ets/components/Configuration/ConfigAdd.ets'), 'utf8');
+  assert.ok(configAdd.includes('importFromAlbumQR') && configAdd.includes('detectBarcode.decode'), 'ConfigAdd must support album QR decode');
+});
+
 console.log(`All ${passed} network safeguard tests passed.`);

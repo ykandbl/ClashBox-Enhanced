@@ -160,6 +160,15 @@ func forceGc(env js.Env, this js.Value, args []js.Value) any {
 	handleForceGc()
 	return nil
 }
+func trimMemory(env js.Env, this js.Value, args []js.Value) any {
+	reason := "memory_pressure"
+	if len(args) > 0 {
+		if r, status := napi.GetValueStringUtf8(env.Env, args[0].Value); status == napi.StatusOK && r != "" {
+			reason = r
+		}
+	}
+	return TrimCoreMemory(reason, false)
+}
 func asyncTestDelay(env js.Env, this js.Value, args []js.Value) any {
 	paramsString, _ := napi.GetValueStringUtf8(env.Env, args[0].Value)
 	promise := env.NewPromise()
@@ -333,6 +342,7 @@ func init() {
 	entry.Export("setFdMap", js.AsCallback(setFdMap))
 	entry.Export("stopTun", js.AsCallback(stopTun))
 	entry.Export("forceGc", js.AsCallback(forceGc))
+	entry.Export("trimMemory", js.AsCallback(trimMemory))
 	entry.Export("validateConfig", js.AsCallback(validateConfig))
 	entry.Export("convertV2RaySubscription", js.AsCallback(convertV2RaySubscription))
 	entry.Export("updateConfig", js.AsCallback(updateConfig))

@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/adapter/inbound"
@@ -32,11 +35,40 @@ import (
 )
 
 var (
-	isRunning = false
-	runLock   sync.Mutex
-	ips       = []string{"ipinfo.io", "ipapi.co", "api.ip.sb", "ipwho.is"}
-	b, _      = batch.New[bool](context.Background(), batch.WithConcurrencyNum[bool](50))
+	isRunning         = false
+	runLock           sync.Mutex
+	activeMixedAddr   = ""
+	ips               = []string{"ipinfo.io", "ipapi.co", "api.ip.sb", "ipwho.is"}
+	b, _              = batch.New[bool](context.Background(), batch.WithConcurrencyNum[bool](50))
 )
+
+func resolveMixedBindAddr(bindAddr string, port int, allowLan bool) string {
+	host := strings.TrimSpace(bindAddr)
+	if !allowLan {
+		host = "127.0.0.1"
+	} else if host == "" || host == "*" {
+		host = ""
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+// isMixedPortOccupiedByOther checks whether TCP or UDP on addr specifically
+// fails with EADDRINUSE. Invalid/wildcard parse errors never suppress the
+// listener, while genuine port collisions skip mixed-port cleanly so the TUN
+// VPN continues forwarding unaffected.
+func isMixedPortOccupiedByOther(addr string) bool {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return errors.Is(err, syscall.EADDRINUSE)
+	}
+	_ = ln.Close()
+	pc, err := net.ListenPacket("udp", addr)
+	if err != nil {
+		return errors.Is(err, syscall.EADDRINUSE)
+	}
+	_ = pc.Close()
+	return false
+}
 
 type ExternalProviders []ExternalProvider
 
@@ -76,6 +108,7 @@ func getRawConfigWithId(id string) *config.RawConfig {
 		log.Errorln("profile is not exist")
 		return config.DefaultRawConfig()
 	}
+	bytes = applyActiveJsOverride(bytes, id)
 	prof, err := config.UnmarshalRawConfig(bytes)
 	if err != nil {
 		log.Errorln("unmarshalRawConfig error %v", err)
@@ -327,7 +360,20 @@ func updateListeners(force bool) {
 	listener.ReCreateSocks(general.SocksPort, tunnel.Tunnel)
 	listener.ReCreateRedir(general.RedirPort, tunnel.Tunnel)
 	listener.ReCreateTProxy(general.TProxyPort, tunnel.Tunnel)
-	listener.ReCreateMixed(general.MixedPort, tunnel.Tunnel)
+	if general.MixedPort > 0 {
+		targetAddr := resolveMixedBindAddr(general.BindAddress, general.MixedPort, general.AllowLan)
+		if targetAddr != activeMixedAddr && isMixedPortOccupiedByOther(targetAddr) {
+			log.Warnln("[MixedPort] %s is occupied by another process; skipping mixed listener while keeping TUN active", targetAddr)
+			listener.ReCreateMixed(0, tunnel.Tunnel)
+			activeMixedAddr = ""
+		} else {
+			listener.ReCreateMixed(general.MixedPort, tunnel.Tunnel)
+			activeMixedAddr = targetAddr
+		}
+	} else {
+		listener.ReCreateMixed(0, tunnel.Tunnel)
+		activeMixedAddr = ""
+	}
 	listener.ReCreateShadowSocks(general.ShadowSocksConfig, tunnel.Tunnel)
 	listener.ReCreateVmess(general.VmessConfig, tunnel.Tunnel)
 	listener.ReCreateTuic(general.TuicServer, tunnel.Tunnel)
@@ -342,6 +388,7 @@ func stopListeners() {
 	listener.ReCreateRedir(0, tunnel.Tunnel)
 	listener.ReCreateTProxy(0, tunnel.Tunnel)
 	listener.ReCreateMixed(0, tunnel.Tunnel)
+	activeMixedAddr = ""
 	listener.ReCreateShadowSocks("", tunnel.Tunnel)
 	listener.ReCreateVmess("", tunnel.Tunnel)
 	listener.ReCreateTuic(LC.TuicServer{}, tunnel.Tunnel)
@@ -394,5 +441,6 @@ func applyConfig(rawConfig *config.RawConfig) error {
 		patchSelectGroup()
 	}
 	updateListeners(false)
+	SchedulePostOpMemoryTrim("apply_config")
 	return err
 }

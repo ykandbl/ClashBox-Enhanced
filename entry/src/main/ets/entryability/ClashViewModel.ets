@@ -1,10 +1,15 @@
 import { ProfileRepo } from "proxy_core/src/main/ets/ProfileRepo";
-import { Context, Want } from "@kit.AbilityKit";
+import { common, Context, Want } from "@kit.AbilityKit";
 import { SocketProxyService, Profile, ProfileType, UpdateConfigParams, ClashConfig, getHome,
   LogInfo,
   Provider,
   ProxyMode,
-  ProxySort} from "proxy_core";
+  ProxySort,
+  CoreRuleMatchResult,
+  CoreTrafficStatsReport,
+  CoreJsOverrideState,
+  CoreJsOverrideTestResult,
+  FlClashVpnService} from "proxy_core";
 import { connection, socket, vpnExtension } from "@kit.NetworkKit";
 import { ConfigData } from "../common/entity/PageArgumentEntity";
 import { convertTimeGapToMilliseconds } from "../common/entity/Constants";
@@ -27,6 +32,10 @@ import { picker } from "@kit.CoreFileKit"
 import { Xb_GetResourceString, Xb_PreferenceUtil, Xb_ToastUtil } from "xb_components";
 import { accessControlRdb } from "../common/datasources/AccessControlRdb";
 import BackgroundDownService from "../common/utils/BackgroundDownService";
+import VpnHostBindingUtil from "../common/utils/VpnHostBindingUtil";
+import TunnelMonitorUtil from "../common/utils/TunnelMonitorUtil";
+import ProxyAnomalyAlertUtil from "../common/utils/ProxyAnomalyAlertUtil";
+import TrustedWifiManager from "../common/utils/TrustedWifiManager";
 import { RuleTemplateService } from '../common/utils/RuleTemplateService'
 import IpPureService from "../common/utils/IpPureService";
 import SubscriptionCompatibilityService, {
@@ -153,6 +162,10 @@ export class ClashViewModel {
   private networkRecoveryTimer: number = -1
   private networkRecoveryRunning: boolean = false
   private networkRecoveryPending: boolean = false
+  private vpnSessionCounter: number = 0
+  private vpnHostRecoveryTimer: number = -1
+  private lastTunnelAutoRecoveryAt: number = 0
+  private tunStallRecoveryRunning: boolean = false
   /** Last physical default network applied to the native route table. */
   private activePhysicalNetworkKey: string = ''
   private lastPhysicalNetwork: PhysicalNetworkSnapshot = {
@@ -175,6 +188,15 @@ export class ClashViewModel {
     AppStorage.setOrCreate('profileRepoReady', true)
     AppStorage.set('profileRepoReady', true)
     this.socketProxy.init(context, ClashViewModel.promptAction)
+    VpnHostBindingUtil.setDisconnectHandler((sessionId: number, delayMs: number): void => {
+      this.handleVpnHostDisconnected(sessionId, delayMs)
+    })
+    FlClashVpnService.onTunStallListener = (reason: string): void => {
+      this.handleTunStallOrVanish(`tun_stall:${reason}`)
+    }
+    TrustedWifiManager.init((ssid: string): void => {
+      void this.handleTrustedWifiConnected(ssid)
+    })
     await this.initGeoIp()
   }
 
@@ -1598,6 +1620,13 @@ export class ClashViewModel {
     this.vpnExpectedRunning = false
     this.lastVpnHealthAt = 0
     this.stopVpnWatchdog()
+    TunnelMonitorUtil.stop()
+    if (this.vpnHostRecoveryTimer !== -1) {
+      clearTimeout(this.vpnHostRecoveryTimer)
+      this.vpnHostRecoveryTimer = -1
+    }
+    await VpnHostBindingUtil.unbind()
+    void ProxyAnomalyAlertUtil.clearAlert()
     this.vpnBackgroundEpoch++
     if (this.vpnBackgroundRetryTimer !== -1) clearTimeout(this.vpnBackgroundRetryTimer)
     this.vpnBackgroundRetryTimer = -1
@@ -1647,6 +1676,16 @@ export class ClashViewModel {
     this.publishNodeFailoverState(appConfig.autoFailoverEnabled === false ? 'disabled' : 'monitoring',
       appConfig.autoFailoverEnabled === false ? '已关闭' : 'VPN 已连接，等待首轮节点健康检查')
     this.startVpnWatchdog()
+    // 绑定 ClashVpnAbility 降低系统回收优先级（500 -> 300）并接收异常断开推送
+    if (this.context) {
+      VpnHostBindingUtil.resetBackoff()
+      VpnHostBindingUtil.bind(this.context as common.UIAbilityContext, ++this.vpnSessionCounter)
+    }
+    // 监听系统 BEARER_VPN 隧道状态，异常丢失时自动重建
+    TunnelMonitorUtil.start((): void => {
+      this.handleTunStallOrVanish('tunnel_vanished')
+    })
+    void ProxyAnomalyAlertUtil.clearAlert()
     // VPN 与系统 dataTransfer 长时任务及实况窗进度绑定，避免应用退到后台后
     // 代理内核被冻结、停止读取 TUN。保活接口不阻塞已经成功的 TUN 启动。
     const backgroundEpoch = ++this.vpnBackgroundEpoch
@@ -1839,6 +1878,13 @@ export class ClashViewModel {
     if (this.vpnRestoreRetryTimer !== -1) clearTimeout(this.vpnRestoreRetryTimer)
     this.vpnRestoreRetryTimer = -1
     this.stopVpnWatchdog()
+    TunnelMonitorUtil.stop()
+    if (this.vpnHostRecoveryTimer !== -1) {
+      clearTimeout(this.vpnHostRecoveryTimer)
+      this.vpnHostRecoveryTimer = -1
+    }
+    await VpnHostBindingUtil.unbind()
+    void ProxyAnomalyAlertUtil.clearAlert()
     this.nodeFailoverFailures = 0
     this.nodeFailoverLastProbeAt = 0
     this.publishNodeFailoverState('inactive', 'VPN 未连接')
@@ -2435,11 +2481,15 @@ export class ClashViewModel {
       const currentDelay = await this.testDelay(context.currentName)
       if (currentDelay > 0) {
         this.nodeFailoverFailures = 0
+        void ProxyAnomalyAlertUtil.clearAlert()
         this.publishNodeFailoverState('healthy', `${context.currentName} · 双源链路正常 ${currentDelay}ms`)
         return
       }
 
       this.nodeFailoverFailures++
+      if (appConfig?.proxyAnomalyAlertEnabled === true) {
+        void ProxyAnomalyAlertUtil.reportAnomaly(this.context, context.currentName, this.nodeFailoverFailures)
+      }
       this.publishNodeFailoverState('warning',
         `${context.currentName} · 连续失败 ${this.nodeFailoverFailures}/3`)
       if (this.nodeFailoverFailures < 3) return
@@ -2477,6 +2527,7 @@ export class ClashViewModel {
         const closed = await this.closeConnectionsFromNode(oldName)
         this.nodeFailoverLastSwitchAt = Date.now()
         this.nodeFailoverFailures = 0
+        void ProxyAnomalyAlertUtil.clearAlert()
         this.publishNodeFailoverState('switched',
           `${oldName} → ${candidate.item.name} · ${candidateDelay}ms · 已重建${closed}条旧连接`)
         EventHub.sendEvent(EventKey.FetchProxyGroup, null)
@@ -2498,6 +2549,86 @@ export class ClashViewModel {
     } finally {
       this.nodeFailoverChecking = false
     }
+  }
+
+  private handleVpnHostDisconnected(sessionId: number, delayMs: number): void {
+    if (!this.vpnExpectedRunning || !cardManager.getVpnDesiredRunning()) return
+    if (this.vpnHostRecoveryTimer !== -1) clearTimeout(this.vpnHostRecoveryTimer)
+    hilog.warn(0xA003, 'VpnLifecycle',
+      `VPN 扩展绑定断开 session=${sessionId}，计划 ${delayMs}ms 后自动重连`)
+    this.vpnHostRecoveryTimer = setTimeout(() => {
+      this.vpnHostRecoveryTimer = -1
+      if (!this.vpnExpectedRunning || !cardManager.getVpnDesiredRunning()) return
+      this.vpnStarted = false
+      void this.StartVpn(true)
+    }, delayMs)
+  }
+
+  private handleTunStallOrVanish(reason: string): void {
+    if (!this.vpnStarted || !this.vpnExpectedRunning || !cardManager.getVpnDesiredRunning()) return
+    if (this.tunStallRecoveryRunning) return
+    const now = Date.now()
+    if (now - this.lastTunnelAutoRecoveryAt < 60000) {
+      hilog.info(0xA003, 'VpnLifecycle', `跳过隧道自愈（60s 冷却中）reason=${reason}`)
+      return
+    }
+    this.lastTunnelAutoRecoveryAt = now
+    this.tunStallRecoveryRunning = true
+    hilog.warn(0xA003, 'VpnLifecycle', `触发隧道自愈重建 reason=${reason}`)
+    void (async (): Promise<void> => {
+      try {
+        await this.StopVpn(true)
+        if (cardManager.getVpnDesiredRunning()) {
+          await this.StartVpn(true)
+        }
+      } catch (err) {
+        hilog.error(0xA003, 'VpnLifecycle', `隧道自愈重建异常: ${JSON.stringify(err)}`)
+      } finally {
+        this.tunStallRecoveryRunning = false
+      }
+    })()
+  }
+
+  private async handleTrustedWifiConnected(ssid: string): Promise<void> {
+    if (!this.vpnStarted) return
+    hilog.info(0xA003, 'TrustedWifi', `命中受信任 Wi-Fi "${ssid}"，自动断开代理`)
+    await this.StopVpn(false)
+    try {
+      Xb_ToastUtil.showToast({
+        message: `已连接受信任 Wi-Fi（${ssid}），已自动暂停代理`,
+        duration: 2500
+      })
+    } catch (_) {
+    }
+  }
+
+  trimCoreMemory(reason: string = 'memory_pressure'): void {
+    FlClashVpnService.triggerNativeMemoryTrim(reason)
+    void this.socketProxy.trimMemory(reason)
+  }
+
+  async testRuleMatch(target: string, port: number = 443, network: string = 'tcp'): Promise<CoreRuleMatchResult> {
+    return await this.socketProxy.testRuleMatch(target, port, network)
+  }
+
+  async queryTrafficStats(rangeDays: number = 1): Promise<CoreTrafficStatsReport> {
+    return await this.socketProxy.queryTrafficStats(rangeDays)
+  }
+
+  async clearTrafficStats(): Promise<boolean> {
+    return await this.socketProxy.clearTrafficStats()
+  }
+
+  async getJsOverride(): Promise<CoreJsOverrideState> {
+    return await this.socketProxy.getJsOverride()
+  }
+
+  async setJsOverride(enabled: boolean, script: string): Promise<string> {
+    return await this.socketProxy.setJsOverride(enabled, script)
+  }
+
+  async testJsOverride(profileId: string, script: string): Promise<CoreJsOverrideTestResult> {
+    return await this.socketProxy.testJsOverride(profileId, script)
   }
 
   /** UI 长时任务中的第二层保活：VPN 子进程或 TUN 丢失时自动完整重建。 */

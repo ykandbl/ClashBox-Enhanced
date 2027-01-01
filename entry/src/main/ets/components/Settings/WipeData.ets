@@ -150,7 +150,6 @@ struct WipeData {
     NavDestination() {
       TopBuilder({
         title: $r('app.string.data_management'),
-        pathStack: this.SettingsPageInfos
       })
       List({ space: 10 }) {
         ListItem() {
