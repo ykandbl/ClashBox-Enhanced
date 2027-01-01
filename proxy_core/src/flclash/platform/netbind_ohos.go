@@ -28,6 +28,10 @@ static void cb_on_net_available(NetConn_NetHandle *handle) {
 static void cb_on_net_caps(NetConn_NetHandle *handle, NetConn_NetCapabilities *caps) {
 	(void)handle;
 	(void)caps;
+	// Capability transitions (e.g. Wi-Fi losing VALIDATED while 5G stays online)
+	// must invalidate the cached physical netId immediately so outbound sockets
+	// do not stay pinned to a dead Wi-Fi interface.
+	cb_netbind_invalidate();
 }
 
 static void cb_on_net_props(NetConn_NetHandle *handle, NetConn_ConnectionProperties *props) {
@@ -50,23 +54,6 @@ static void cb_on_net_block(NetConn_NetHandle *handle, bool blocked) {
 	(void)blocked;
 }
 
-static int cb_is_vpn_net(NetConn_NetHandle *handle) {
-	NetConn_NetCapabilities caps;
-	if (OH_NetConn_GetNetCapabilities(handle, &caps) != 0) {
-		return -1;
-	}
-	int32_t count = caps.bearerTypesSize;
-	if (count > NETCONN_MAX_BEARER_TYPE_SIZE) {
-		count = NETCONN_MAX_BEARER_TYPE_SIZE;
-	}
-	for (int32_t i = 0; i < count; i++) {
-		if (caps.bearerTypes[i] == NETCONN_BEARER_VPN) {
-			return 1;
-		}
-	}
-	return 0;
-}
-
 static int cb_net_rank(NetConn_NetHandle *handle) {
 	NetConn_NetCapabilities caps;
 	if (OH_NetConn_GetNetCapabilities(handle, &caps) != 0) {
@@ -76,20 +63,46 @@ static int cb_net_rank(NetConn_NetHandle *handle) {
 	if (count > NETCONN_MAX_BEARER_TYPE_SIZE) {
 		count = NETCONN_MAX_BEARER_TYPE_SIZE;
 	}
-	int rank = 1;
+	int bearer_rank = 1;
 	for (int32_t i = 0; i < count; i++) {
 		if (caps.bearerTypes[i] == NETCONN_BEARER_VPN) {
 			return -1;
 		}
 		if (caps.bearerTypes[i] == NETCONN_BEARER_ETHERNET) {
-			if (rank < 4) rank = 4;
+			if (bearer_rank < 4) bearer_rank = 4;
 		} else if (caps.bearerTypes[i] == NETCONN_BEARER_WIFI) {
-			if (rank < 3) rank = 3;
+			if (bearer_rank < 3) bearer_rank = 3;
 		} else if (caps.bearerTypes[i] == NETCONN_BEARER_CELLULAR) {
-			if (rank < 2) rank = 2;
+			if (bearer_rank < 2) bearer_rank = 2;
 		}
 	}
-	return rank;
+
+	int has_internet = 0;
+	int is_validated = 0;
+	int is_portal = 0;
+	int32_t cap_count = caps.netCapsSize;
+	if (cap_count > NETCONN_MAX_CAP_SIZE) {
+		cap_count = NETCONN_MAX_CAP_SIZE;
+	}
+	for (int32_t i = 0; i < cap_count; i++) {
+		if (caps.netCaps[i] == NETCONN_NET_CAPABILITY_INTERNET) {
+			has_internet = 1;
+		} else if (caps.netCaps[i] == NETCONN_NET_CAPABILITY_VALIDATED) {
+			is_validated = 1;
+		} else if (caps.netCaps[i] == NETCONN_NET_CAPABILITY_PORTAL) {
+			is_portal = 1;
+		}
+	}
+
+	// Prefer a validated, non-portal physical network (e.g. validated 5G = 22
+	// beats unvalidated/no-internet Wi-Fi = 13 or captive portal Wi-Fi = 3).
+	if (has_internet && is_validated && !is_portal) {
+		return 20 + bearer_rank;
+	}
+	if (has_internet && !is_portal) {
+		return 10 + bearer_rank;
+	}
+	return bearer_rank;
 }
 
 static int cb_read_cached_net(NetConn_NetHandle *out) {
@@ -142,13 +155,21 @@ static int32_t cb_resolve_physical_net(NetConn_NetHandle *out, int force_refresh
 	NetConn_NetHandle candidate = {0};
 	int32_t rc = OH_NetConn_GetDefaultNet(&candidate);
 	int found = 0;
-	if (rc == 0 && candidate.netId > 0 && cb_is_vpn_net(&candidate) == 0) {
-		found = 1;
+	int best_rank = -1;
+	if (rc == 0 && candidate.netId > 0) {
+		int def_rank = cb_net_rank(&candidate);
+		if (def_rank >= 20) {
+			found = 1;
+			best_rank = def_rank;
+		} else if (def_rank > 0) {
+			best_rank = def_rank;
+			found = 1;
+		}
 	}
 
-	// If default network is the VPN itself (or unavailable), scan all active
-	// handles and choose the highest-priority non-VPN physical network.
-	if (!found) {
+	// If default network is the VPN itself, unavailable, or not yet validated,
+	// scan all active handles and choose the highest-ranked physical network.
+	if (best_rank < 20) {
 		NetConn_NetHandleList list;
 		list.netHandleListSize = 0;
 		int32_t list_rc = OH_NetConn_GetAllNets(&list);
@@ -157,7 +178,6 @@ static int32_t cb_resolve_physical_net(NetConn_NetHandle *out, int force_refresh
 			if (count > NETCONN_MAX_NET_SIZE) {
 				count = NETCONN_MAX_NET_SIZE;
 			}
-			int best_rank = -1;
 			for (int32_t i = 0; i < count; i++) {
 				NetConn_NetHandle h = list.netHandles[i];
 				if (h.netId <= 0) continue;
@@ -168,7 +188,7 @@ static int32_t cb_resolve_physical_net(NetConn_NetHandle *out, int force_refresh
 					found = 1;
 				}
 			}
-		} else if (rc == 0) {
+		} else if (!found && rc == 0) {
 			rc = list_rc != 0 ? list_rc : -1;
 		}
 	}

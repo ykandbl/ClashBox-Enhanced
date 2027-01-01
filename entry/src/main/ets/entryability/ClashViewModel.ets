@@ -1948,46 +1948,69 @@ export class ClashViewModel {
    * interface and DNS server list rather than the TUN interface itself.
    */
   private async resolvePhysicalNetHandle(): Promise<connection.NetHandle | null> {
-    const isUsablePhysical = async (handle: connection.NetHandle): Promise<boolean> => {
-      if (!handle || handle.netId <= 0) return false
+    const scorePhysical = async (handle: connection.NetHandle): Promise<number> => {
+      if (!handle || handle.netId <= 0) return -1
       try {
         const properties = await connection.getConnectionProperties(handle)
         const capabilities = await connection.getNetCapabilities(handle)
         const ifaceName = properties.interfaceName ?? ''
-        if (!ifaceName || ifaceName === 'vpn-tun' || ifaceName.startsWith('tun')) return false
-        if (capabilities.bearerTypes.includes(connection.NetBearType.BEARER_VPN)) return false
+        if (!ifaceName || ifaceName === 'vpn-tun' || ifaceName.startsWith('tun')) return -1
+        if (capabilities.bearerTypes.includes(connection.NetBearType.BEARER_VPN)) return -1
         const hasIpv4 = properties.linkAddresses.some((item) => item.address.family === 1)
-        return hasIpv4
+        if (!hasIpv4) return -1
+
+        const caps = capabilities.networkCap ?? []
+        const hasInternet = caps.includes(connection.NetCap.NET_CAPABILITY_INTERNET)
+        const isValidated = caps.includes(connection.NetCap.NET_CAPABILITY_VALIDATED)
+        const isPortal = caps.includes(connection.NetCap.NET_CAPABILITY_PORTAL)
+
+        let bearerScore = 1
+        if (capabilities.bearerTypes.includes(connection.NetBearType.BEARER_ETHERNET)) {
+          bearerScore = 4
+        } else if (capabilities.bearerTypes.includes(connection.NetBearType.BEARER_WIFI)) {
+          bearerScore = 3
+        } else if (capabilities.bearerTypes.includes(connection.NetBearType.BEARER_CELLULAR)) {
+          bearerScore = 2
+        }
+
+        // 优先选择已通过外网连通性校验且非认证页（Portal）的物理网络；
+        // 避免连上无外网 Wi-Fi 且系统已通过 5G 兜底时，仍误把物理快照绑定在死 Wi-Fi 上。
+        if (hasInternet && isValidated && !isPortal) return 20 + bearerScore
+        if (hasInternet && !isPortal) return 10 + bearerScore
+        return bearerScore
       } catch (_) {
-        return false
+        return -1
       }
     }
+
+    let bestHandle: connection.NetHandle | null = null
+    let bestScore = -1
     try {
       const defaultNet = await connection.getDefaultNet()
-      if (await isUsablePhysical(defaultNet)) {
+      const defaultScore = await scorePhysical(defaultNet)
+      if (defaultScore >= 20) {
         return defaultNet
+      }
+      if (defaultScore > bestScore) {
+        bestScore = defaultScore
+        bestHandle = defaultNet
       }
     } catch (_) {
       // Fall through to scanning all active networks.
     }
     try {
       const allNets = await connection.getAllNets()
-      let cellularCandidate: connection.NetHandle | null = null
       for (const candidate of allNets) {
-        if (!(await isUsablePhysical(candidate))) continue
-        const capabilities = await connection.getNetCapabilities(candidate)
-        if (capabilities.bearerTypes.includes(connection.NetBearType.BEARER_WIFI) ||
-          capabilities.bearerTypes.includes(connection.NetBearType.BEARER_ETHERNET)) {
-          return candidate
-        }
-        if (!cellularCandidate) {
-          cellularCandidate = candidate
+        const score = await scorePhysical(candidate)
+        if (score > bestScore) {
+          bestScore = score
+          bestHandle = candidate
         }
       }
-      return cellularCandidate
     } catch (_) {
-      return null
+      // Return best handle seen so far.
     }
+    return bestHandle
   }
 
   async pollDefaultNetworkGeneration(reason: string = 'network poll'): Promise<void> {
@@ -2562,6 +2585,10 @@ export class ClashViewModel {
       this.vpnStarted = false
       void this.StartVpn(true)
     }, delayMs)
+  }
+
+  notifyTunStall(reason: string): void {
+    this.handleTunStallOrVanish(`tun_stall:${reason}`)
   }
 
   private handleTunStallOrVanish(reason: string): void {

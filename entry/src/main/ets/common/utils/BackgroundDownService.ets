@@ -30,7 +30,8 @@ export class BackgroundDownService {
   private activeMode: 'taskKeeping' | 'dataTransfer' = 'dataTransfer';
   private recovering: boolean = false;
   private starting: boolean = false;
-  private listenerRegistered: boolean = false;
+  private cancelListenerRegistered: boolean = false;
+  private suspendListenersRegistered: boolean = false;
   private recoveryTimer?: number;
   private lifecycleQueue: Promise<void> = Promise.resolve();
   private heartbeatProgress: number = 0;
@@ -111,11 +112,19 @@ export class BackgroundDownService {
     // ContinuousTaskCancelInfo.id is the continuous-task ID, not the
     // notification ID.  An old task can still emit its cancel callback after
     // a replacement task has been installed; never clear the replacement in
-    // that case.
-    if (this.continuousTaskId === undefined || this.continuousTaskId !== info.id) {
+    // that case.  On API 17-19 (HarmonyOS 5), getAllContinuousTasks is
+    // unavailable so continuousTaskId remains undefined — treat the callback
+    // as cancelling our active task and trigger recovery.
+    const isApi20Plus = deviceInfo.sdkApiVersion >= 20;
+    if (isApi20Plus && (this.continuousTaskId === undefined || this.continuousTaskId !== info.id)) {
       hilog.info(0xFF00, "BackgroundDownService",
         `忽略非当前 dataTransfer 任务撤销回调 currentTaskId=${this.continuousTaskId}, callbackTaskId=${info.id}`);
       this.scheduleRecovery(1000);
+      return;
+    }
+    if (!isApi20Plus && this.continuousTaskId !== undefined && this.continuousTaskId !== info.id) {
+      hilog.info(0xFF00, "BackgroundDownService",
+        `忽略非当前 dataTransfer 任务撤销回调 currentTaskId=${this.continuousTaskId}, callbackTaskId=${info.id}`);
       return;
     }
     this.notificationId = undefined;
@@ -257,24 +266,34 @@ export class BackgroundDownService {
   /** 检查系统长时任务登记，被撤销时自动恢复。 */
   async ensureContinuousTask(): Promise<void> {
     if (!this.context || !this.expectedRunning || this.recovering || this.starting) return;
-    try {
-      const context = this.context;
-      const task = await this.findContinuousTask(context);
-      if (task) {
-        this.adoptTask(task);
-        hilog.info(0xFF00, "BackgroundDownService",
-          `dataTransfer 长时任务状态 pid=${task.pid}, taskId=${task.continuousTaskId}, suspended=${task.suspendState}`);
-        // A suspended task is a system state, not a missing task.  Recreating
-        // it immediately causes duplicate requests and often turns a single
-        // low-speed suspension into a full VPN teardown.
-        if (task.suspendState) return;
+    // API 17-19 (HarmonyOS 5.x) 不提供 getAllContinuousTasks 查询接口：
+    // 只要已有 notificationId 且未收到 continuousTaskCancel 回调，说明当前长时任务仍有效，
+    // 仅刷新实况窗进度保活心跳即可，绝不能每 30 秒重复调用 startBackgroundRunning。
+    if (deviceInfo.sdkApiVersion < 20) {
+      if (this.notificationId !== undefined) {
         await this.updateProgressNotification();
         return;
       }
-      hilog.warn(0xFF00, "BackgroundDownService", "未查到 dataTransfer 长时任务，准备自动恢复");
-    } catch (err) {
-      hilog.warn(0xFF00, "BackgroundDownService",
-        `dataTransfer 长时任务查询异常，准备自动恢复: ${JSON.stringify(err)}`);
+    } else {
+      try {
+        const context = this.context;
+        const task = await this.findContinuousTask(context);
+        if (task) {
+          this.adoptTask(task);
+          hilog.info(0xFF00, "BackgroundDownService",
+            `dataTransfer 长时任务状态 pid=${task.pid}, taskId=${task.continuousTaskId}, suspended=${task.suspendState}`);
+          // A suspended task is a system state, not a missing task.  Recreating
+          // it immediately causes duplicate requests and often turns a single
+          // low-speed suspension into a full VPN teardown.
+          if (task.suspendState) return;
+          await this.updateProgressNotification();
+          return;
+        }
+        hilog.warn(0xFF00, "BackgroundDownService", "未查到 dataTransfer 长时任务，准备自动恢复");
+      } catch (err) {
+        hilog.warn(0xFF00, "BackgroundDownService",
+          `dataTransfer 长时任务查询异常，准备自动恢复: ${JSON.stringify(err)}`);
+      }
     }
 
     this.recovering = true;
@@ -484,29 +503,49 @@ export class BackgroundDownService {
   }
 
   private registerLifecycleListeners(): void {
-    if (this.listenerRegistered) return;
-    try {
-      backgroundTaskManager.on("continuousTaskCancel", this.cancelCallback);
-      backgroundTaskManager.on("continuousTaskSuspend", this.suspendCallback);
-      backgroundTaskManager.on("continuousTaskActive", this.activeCallback);
-      this.listenerRegistered = true;
-    } catch (err) {
-      hilog.warn(0xFF00, "BackgroundDownService",
-        `长时任务生命周期监听注册失败: ${JSON.stringify(err)}`);
+    // continuousTaskCancel 为 API 15+，continuousTaskSuspend/Active 为 API 20+，
+    // 必须按版本隔离注册，避免鸿蒙 5 (API 17-19) 抛出异常导致监听漏注销或重复注册 401。
+    if (!this.cancelListenerRegistered) {
+      try {
+        backgroundTaskManager.on("continuousTaskCancel", this.cancelCallback);
+        this.cancelListenerRegistered = true;
+      } catch (err) {
+        hilog.warn(0xFF00, "BackgroundDownService",
+          `continuousTaskCancel 监听注册失败: ${JSON.stringify(err)}`);
+      }
+    }
+    if (deviceInfo.sdkApiVersion >= 20 && !this.suspendListenersRegistered) {
+      try {
+        backgroundTaskManager.on("continuousTaskSuspend", this.suspendCallback);
+        backgroundTaskManager.on("continuousTaskActive", this.activeCallback);
+        this.suspendListenersRegistered = true;
+      } catch (err) {
+        hilog.warn(0xFF00, "BackgroundDownService",
+          `continuousTaskSuspend/Active 监听注册失败: ${JSON.stringify(err)}`);
+      }
     }
   }
 
   private unregisterLifecycleListeners(): void {
-    if (!this.listenerRegistered) return;
-    try {
-      backgroundTaskManager.off("continuousTaskCancel", this.cancelCallback);
-      backgroundTaskManager.off("continuousTaskSuspend", this.suspendCallback);
-      backgroundTaskManager.off("continuousTaskActive", this.activeCallback);
-    } catch (err) {
-      hilog.warn(0xFF00, "BackgroundDownService",
-        `长时任务生命周期监听注销失败: ${JSON.stringify(err)}`);
+    if (this.cancelListenerRegistered) {
+      try {
+        backgroundTaskManager.off("continuousTaskCancel", this.cancelCallback);
+      } catch (err) {
+        hilog.warn(0xFF00, "BackgroundDownService",
+          `continuousTaskCancel 监听注销失败: ${JSON.stringify(err)}`);
+      }
+      this.cancelListenerRegistered = false;
     }
-    this.listenerRegistered = false;
+    if (this.suspendListenersRegistered) {
+      try {
+        backgroundTaskManager.off("continuousTaskSuspend", this.suspendCallback);
+        backgroundTaskManager.off("continuousTaskActive", this.activeCallback);
+      } catch (err) {
+        hilog.warn(0xFF00, "BackgroundDownService",
+          `continuousTaskSuspend/Active 监听注销失败: ${JSON.stringify(err)}`);
+      }
+      this.suspendListenersRegistered = false;
+    }
   }
 }
 

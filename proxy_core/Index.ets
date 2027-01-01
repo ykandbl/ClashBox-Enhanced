@@ -9,7 +9,7 @@ export {
   CoreJsOverrideTestResult
 } from './src/main/ets/rpc/SocketProxyService'
 export { SocketStubService } from './src/main/ets/rpc/SocketStubService'
-export { FlClashVpnService } from './src/main/ets/rpc/FlClashVpnService'
+export { FlClashVpnService, TUN_STALL_COMMON_EVENT } from './src/main/ets/rpc/FlClashVpnService'
 export { Profile, ProfileType, buildSmartRuntimeConfig } from './src/main/ets/Profile'
 export { UpdateConfigParams } from "./src/main/ets/models/ClashConfig";
 export { ProxyGroup, ProxySort, ProxyType, LogLevel,LogInfo, Traffic,IpInfo, Proxy,ConnectionInfo,Metadata, Provider,ProxyMode, SubscriptionInfo } from "./src/main/ets/models/Common"

@@ -33,6 +33,7 @@ import {
 } from './CommonVpnService';
 import { JSON, util } from '@kit.ArkTS';
 import { bundleManager } from '@kit.AbilityKit';
+import { commonEventManager, deviceInfo } from '@kit.BasicServicesKit';
 import { RpcRequest, RpcResult } from './RpcRequest';
 import { ClashRpcType } from './IClashManager';
 import { ConnectionInfo, LogInfo, Provider, ProxyGroup, ProxyMode, ProxyType, Traffic } from '../models/Common';
@@ -75,8 +76,12 @@ export interface VpnOptions {
   dnsServerAddress: string,
 }
 
-// API 20+ 的 VPN 排除路由：这些地址始终使用物理网络，不进入 GLOBAL。
-const LOCAL_BYPASS_ROUTES: string[] = [
+export const TUN_STALL_COMMON_EVENT: string = 'org.xbgroup.clashboxLTS.TUN_STALL'
+
+// API 20+ (HarmonyOS 6+) 才支持 RouteInfo.isExcludedRoute。
+// 在 API 17-19 (HarmonyOS 5) 上传递这些路由会被系统忽略 isExcludedRoute 字段、
+// 误当成普通入隧道路由（把 127.0.0.0/8、局域网或未启用的 IPv6 吸进 vpn-tun）。
+const LOCAL_BYPASS_IPV4_ROUTES: string[] = [
   "0.0.0.0/8",
   "10.0.0.0/8",
   "100.64.0.0/10",
@@ -85,7 +90,10 @@ const LOCAL_BYPASS_ROUTES: string[] = [
   // 172.19.0.0/30 is the TUN peer network (DNS is 172.19.0.2).
   // Excluding the enclosing 172.16/12 route makes system DNS bypass Mihomo.
   "192.168.0.0/16",
-  "224.0.0.0/4",
+  "224.0.0.0/4"
+]
+
+const LOCAL_BYPASS_IPV6_ROUTES: string[] = [
   "::1/128",
   // fdfe:dcba:9876::/126 is the IPv6 TUN peer network, so fc00::/7 must
   // enter the TUN first; Clash rules still send ordinary ULA traffic DIRECT.
@@ -211,12 +219,24 @@ export class FlClashVpnService extends CommonVpnService {
         vpnConfig.routes.push(route)
       }
     })
-    LOCAL_BYPASS_ROUTES.forEach((cidr: string) => {
-      const route = cidrToRoute(cidr, true)
-      if (route != null) {
-        vpnConfig.routes.push(route)
+    if (deviceInfo.sdkApiVersion >= 20) {
+      if (vpnConfig.isIPv4Accepted) {
+        LOCAL_BYPASS_IPV4_ROUTES.forEach((cidr: string) => {
+          const route = cidrToRoute(cidr, true)
+          if (route != null) {
+            vpnConfig.routes.push(route)
+          }
+        })
       }
-    })
+      if (vpnConfig.isIPv6Accepted) {
+        LOCAL_BYPASS_IPV6_ROUTES.forEach((cidr: string) => {
+          const route = cidrToRoute(cidr, true)
+          if (route != null) {
+            vpnConfig.routes.push(route)
+          }
+        })
+      }
+    }
     if (option.accessControl?.mode) {
       if (option.accessControl?.mode == "AcceptSelected") {
         vpnConfig.trustedApplications = option.accessControl?.acceptList
@@ -344,6 +364,20 @@ export class FlClashVpnService extends CommonVpnService {
           const reason = rawResult.substring('__TUN_STALLED__:'.length) || 'unknown'
           console.error("ClashVPN-DIAG", `TUN stall reported by core watchdog reason=${reason}`)
           FlClashVpnService.onTunStallListener?.(reason)
+          // FlClashVpnService 运行在独立的 ClashVpnAbility 扩展进程，与主 UI 进程内存隔离，
+          // 通过系统公共事件把看门狗信号跨进程发给 EntryAbility 触发自愈重建。
+          try {
+            commonEventManager.publish(TUN_STALL_COMMON_EVENT, {
+              code: 1,
+              data: reason
+            }, (pubErr) => {
+              if (pubErr) {
+                console.error("ClashVPN-DIAG", `publish TUN_STALL event failed: ${pubErr.code} ${pubErr.message}`)
+              }
+            })
+          } catch (pubCatchErr) {
+            console.error("ClashVPN-DIAG", `publish TUN_STALL exception: ${pubCatchErr}`)
+          }
           return
         }
         if (json.result == null || rawResult === '') {

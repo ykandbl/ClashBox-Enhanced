@@ -6,7 +6,7 @@ import ClashViewModel from './ClashViewModel';
 import { AppConfig, AppState, ClashCore } from './AppState';
 import { EventHub, EventKey } from '../common/EventHub';
 import { PipManager } from '../common/utils/PipManager';
-import { ClashConfig, SocketStubService } from 'proxy_core';
+import { ClashConfig, SocketStubService, TUN_STALL_COMMON_EVENT } from 'proxy_core';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { url } from '@kit.ArkTS';
 import { cardManager } from '../common/utils/CardManageUtil';
@@ -68,7 +68,7 @@ export default class EntryAbility extends UIAbility {
     maxHeight: 1080
   }
   private subscribeInfo: commonEventManager.CommonEventSubscribeInfo = {
-    events: ["VpnServiceTimeEvent"]
+    events: ["VpnServiceTimeEvent", TUN_STALL_COMMON_EVENT]
   };
   private proxyStartedTimer = new Timer()
   private avoidManager: Xb_AvoidanceManager | undefined = undefined;
@@ -206,6 +206,12 @@ export default class EntryAbility extends UIAbility {
                   console.error(`Failed to subscribe. Code is ${err.code}, message is ${err.message}`);
                 } else {
                   console.info(`Succeeded in subscribing, data is ` + JSON.stringify(data));
+                  if (data.event === TUN_STALL_COMMON_EVENT) {
+                    const reason = data.data && data.data.length > 0 ? data.data : 'watchdog';
+                    hilog.warn(0xA003, 'EntryAbility', `收到跨进程 TUN 假死事件 reason=${reason}`);
+                    ClashViewModel.notifyTunStall(reason);
+                    return;
+                  }
                   if (data.code === 0) {
                     // 计算时间
                     const vpnServiceStartTime = Number(data.data)

@@ -2,7 +2,7 @@ import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { systemShare, harmonyShare } from '@kit.ShareKit';
 import { Xb_GetResourceString } from './ResourceStringUtil';
 import { common } from '@kit.AbilityKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { Xb_ToastUtil } from './ToastUtils';
 
 /**
@@ -57,32 +57,46 @@ class Share{
 
   }
 
-  // 分享监听
+  // 分享监听（API 20+ 且设备支持 HarmonyShare 时启用，避免鸿蒙 5 / API 17-19 抛异常）
   public immersiveListening(witchOne: string) {
-    if (witchOne === 'gesturesShare') {
-      // 隔空投送监听
-      harmonyShare.on('gesturesShare', this.immersiveCallback);
-    }else if (witchOne === 'knockShare'){
-      // 碰一碰监听
-      harmonyShare.on('knockShare', this.immersiveCallback);
-    }else if (witchOne === 'all'){
-      // 两种分享都监听
-      harmonyShare.on('gesturesShare', this.immersiveCallback);
-      harmonyShare.on('knockShare', this.immersiveCallback);
+    if (deviceInfo.sdkApiVersion < 20 || !canIUse('SystemCapability.Collaboration.HarmonyShare')) {
+      return;
+    }
+    try {
+      if (witchOne === 'gesturesShare') {
+        // 隔空投送监听
+        harmonyShare.on('gesturesShare', this.immersiveCallback);
+      } else if (witchOne === 'knockShare') {
+        // 碰一碰监听
+        harmonyShare.on('knockShare', this.immersiveCallback);
+      } else if (witchOne === 'all') {
+        // 两种分享都监听
+        harmonyShare.on('gesturesShare', this.immersiveCallback);
+        harmonyShare.on('knockShare', this.immersiveCallback);
+      }
+    } catch (error) {
+      console.warn(`Share immersiveListening skipped: ${JSON.stringify(error)}`);
     }
   }
 
   // 取消分享监听
   public immersiveDisablingListening(witchOne: string) {
-    if (witchOne === 'gesturesShare') {
-      // 取消隔空投送监听
-      harmonyShare.off('gesturesShare', this.immersiveCallback);
-    }else if (witchOne === 'knockShare'){
-      // 取消碰一碰监听
-      harmonyShare.off('knockShare', this.immersiveCallback);
-    }else if (witchOne === 'all'){
-      harmonyShare.off('gesturesShare', this.immersiveCallback);
-      harmonyShare.off('knockShare', this.immersiveCallback);
+    if (deviceInfo.sdkApiVersion < 20 || !canIUse('SystemCapability.Collaboration.HarmonyShare')) {
+      return;
+    }
+    try {
+      if (witchOne === 'gesturesShare') {
+        // 取消隔空投送监听
+        harmonyShare.off('gesturesShare', this.immersiveCallback);
+      } else if (witchOne === 'knockShare') {
+        // 取消碰一碰监听
+        harmonyShare.off('knockShare', this.immersiveCallback);
+      } else if (witchOne === 'all') {
+        harmonyShare.off('gesturesShare', this.immersiveCallback);
+        harmonyShare.off('knockShare', this.immersiveCallback);
+      }
+    } catch (error) {
+      console.warn(`Share immersiveDisablingListening skipped: ${JSON.stringify(error)}`);
     }
   }
 
