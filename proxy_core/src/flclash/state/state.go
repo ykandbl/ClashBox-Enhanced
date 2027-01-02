@@ -5,6 +5,7 @@ package state
 var DefaultIpv4Address = "172.19.0.1/30"
 var DefaultDnsAddress = "172.19.0.2"
 var DefaultIpv6Address = "fdfe:dcba:9876::1/126"
+var DefaultDnsIpv6Address = "fdfe:dcba:9876::2"
 // Must match CommonVpnService.VpnConfig.mtu. Keep every layer on the same value;
 // Leave encapsulation headroom for the Harmony compatibility container while
 // testing long-lived HTTPS/WebSocket streams.
@@ -18,9 +19,10 @@ type AndroidVpnOptions struct {
 	SystemProxy      bool           `json:"systemProxy"`
 	BypassDomain     []string       `json:"bypassDomain"`
 	RouteAddress     []string       `json:"routeAddress"`
-	Ipv4Address      string         `json:"ipv4Address"`
-	Ipv6Address      string         `json:"ipv6Address"`
-	DnsServerAddress string         `json:"dnsServerAddress"`
+	Ipv4Address          string         `json:"ipv4Address"`
+	Ipv6Address          string         `json:"ipv6Address"`
+	DnsServerAddress     string         `json:"dnsServerAddress"`
+	DnsIpv6ServerAddress string         `json:"dnsIpv6ServerAddress"`
 }
 
 type AccessControl struct {
@@ -58,4 +60,11 @@ func GetIpv6Address() string {
 
 func GetDnsServerAddress() string {
 	return DefaultDnsAddress
+}
+
+func GetDnsIpv6ServerAddress() string {
+	if CurrentState.Ipv6 {
+		return DefaultDnsIpv6Address
+	}
+	return ""
 }

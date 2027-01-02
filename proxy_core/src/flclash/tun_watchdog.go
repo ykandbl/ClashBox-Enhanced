@@ -21,26 +21,47 @@ const (
 // teardown (POLLHUP/POLLERR/POLLNVAL) or prolonged unread backlog where apps
 // keep queuing packets into vpn-tun while userspace stops making progress.
 // It never reads packets from the fd and consumes zero network traffic.
-func startTunWatchdog(ctx context.Context, tunFd int, onStall func(reason string)) {
+//
+// The returned stop function wakes unix.Poll via a pipe and waits until the
+// duplicated TUN fd is closed synchronously, preventing EBUSY (16) on
+// immediate StopVpn -> StartVpn rebuilds.
+func startTunWatchdog(ctx context.Context, tunFd int, onStall func(reason string)) func() {
 	if tunFd <= 0 || onStall == nil {
-		return
+		return func() {}
 	}
 	dupFd, err := unix.FcntlInt(uintptr(tunFd), unix.F_DUPFD_CLOEXEC, 0)
 	if err != nil {
 		log.Warnln("[TunWatchdog] failed to dup tun fd=%d: %v", tunFd, err)
-		return
+		return func() {}
 	}
 
+	var wakePipe [2]int
+	hasWakePipe := unix.Pipe2(wakePipe[:], unix.O_CLOEXEC|unix.O_NONBLOCK) == nil
+	done := make(chan struct{})
+
 	go func() {
+		defer close(done)
 		defer unix.Close(dupFd)
+		if hasWakePipe {
+			defer unix.Close(wakePipe[0])
+		}
 		var stallSince time.Time
 		var stallBaseBytes int64
 		fds := []unix.PollFd{{Fd: int32(dupFd), Events: unix.POLLIN}}
+		if hasWakePipe {
+			fds = append(fds, unix.PollFd{Fd: int32(wakePipe[0]), Events: unix.POLLIN})
+		}
 
 		for ctx.Err() == nil {
 			fds[0].Revents = 0
+			if hasWakePipe {
+				fds[1].Revents = 0
+			}
 			n, pollErr := unix.Poll(fds, tunWatchPollMs)
 			if ctx.Err() != nil {
+				return
+			}
+			if hasWakePipe && fds[1].Revents != 0 {
 				return
 			}
 			if pollErr != nil {
@@ -88,4 +109,19 @@ func startTunWatchdog(ctx context.Context, tunFd int, onStall func(reason string
 			}
 		}
 	}()
+
+	stopped := false
+	return func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		if hasWakePipe {
+			_ = unix.Close(wakePipe[1])
+		}
+		select {
+		case <-done:
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
 }

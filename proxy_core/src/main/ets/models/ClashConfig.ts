@@ -148,7 +148,7 @@ export class  ClashConfig {
   overrideDns: boolean = false
   overwriteNetwork: boolean = true
   snifferDefault?: SnifferDefault = new SnifferDefault()
-  constructor(ua: string = "clash.meta/1.19.5") {
+  constructor(ua: string = "clash.meta/1.19.36") {
     this["global-ua"] = ua
     this.sniffer = this.snifferDefault
   }

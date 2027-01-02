@@ -17,7 +17,7 @@ import { PromptAction } from "@kit.ArkUI";
 import { ProxyGroup } from "proxy_core/src/main/ets/models/Common";
 import { ConfigExtendedParams } from "proxy_core/src/main/ets/models/ClashConfig";
 import { EventHub, EventKey } from "../common/EventHub";
-import { AppConfig, AppState, ClashCore, getPackageInfo } from "./AppState";
+import { AppConfig, AppState, ClashCore, copy, getPackageInfo } from "./AppState";
 import  fs from  "@ohos.file.fs"
 import { sleep } from "./EntryAbility";
 import { ProxyItem } from "../common/datasources/ProxyData";
@@ -49,6 +49,7 @@ import NodeQualityService, { NodeQualityMode, NodeQualityResult, nodeQualityCach
   selectQualityCandidates, summarizeNodeQualityHistory } from '../common/utils/NodeQualityService';
 import {
   filterPhysicalDnsServers,
+  isUsablePhysicalIpv6,
   PhysicalNetworkSnapshot,
   shouldSyncBundledGeoFile
 } from '../common/utils/NetworkSafeguardUtil';
@@ -177,7 +178,7 @@ export class ClashViewModel {
   }
   static promptAction: PromptAction
   async init(context: Context, promptAction?: PromptAction) {
-    AppState.globalUA =  "clash.meta/1.19.5"
+    AppState.globalUA = "clash.meta/1.19.36"
     this.context = context
     if (promptAction) {
       ClashViewModel.promptAction = promptAction
@@ -1957,7 +1958,9 @@ export class ClashViewModel {
         if (!ifaceName || ifaceName === 'vpn-tun' || ifaceName.startsWith('tun')) return -1
         if (capabilities.bearerTypes.includes(connection.NetBearType.BEARER_VPN)) return -1
         const hasIpv4 = properties.linkAddresses.some((item) => item.address.family === 1)
-        if (!hasIpv4) return -1
+        const hasIpv6 = properties.linkAddresses.some((item) =>
+          item.address.family === 2 && isUsablePhysicalIpv6(item.address.address))
+        if (!hasIpv4 && !hasIpv6) return -1
 
         const caps = capabilities.networkCap ?? []
         const hasInternet = caps.includes(connection.NetCap.NET_CAPABILITY_INTERNET)
@@ -2023,7 +2026,8 @@ export class ClashViewModel {
       const interfaceName = properties.interfaceName
       if (!interfaceName) return
       const addresses = properties.linkAddresses
-        .filter((item) => item.address.family === 1)
+        .filter((item) => item.address.family === 1 ||
+          (item.address.family === 2 && isUsablePhysicalIpv6(item.address.address)))
         .map((item): string => item.address.address)
       if (addresses.length === 0) return
       const bearer = capabilities.bearerTypes.map((item): string => `${item}`).join(',')
@@ -2123,23 +2127,34 @@ export class ClashViewModel {
       if (generation !== this.networkGeneration) return false
       const interfaceName = properties.interfaceName
       if (!interfaceName) return false
-      // The native bridge intentionally receives IPv4 addresses only. Runtime
-      // IPv6 remains disabled for the validated ChatGPT path, while the
-      // physical interface snapshot still updates on every network handoff.
-      const addresses: NetworkInterfaceSnapshot[] = properties.linkAddresses
-        .filter((item) => item.address.family === 1)
-        .map((item): NetworkInterfaceSnapshot => {
+      // 同时传递物理网卡上的 IPv4 与可用 IPv6 地址，支持双栈与纯 IPv6 蜂窝/校园网环境。
+      const addresses: NetworkInterfaceSnapshot[] = []
+      const ipv4List: string[] = []
+      const ipv6List: string[] = []
+      for (const item of properties.linkAddresses) {
+        if (item.address.family === 1 && item.address.address) {
+          ipv4List.push(item.address.address)
           const ipAddress: NetworkIpAddressSnapshot = {
             address: item.address.address,
             family: 4,
             port: 0,
             prefixLength: item.prefixLength
           }
-          return { iface: interfaceName, macAddress: '', ipAddress: ipAddress }
-        })
+          addresses.push({ iface: interfaceName, macAddress: '', ipAddress: ipAddress })
+        } else if (item.address.family === 2 && isUsablePhysicalIpv6(item.address.address)) {
+          ipv6List.push(item.address.address)
+          const ipAddress: NetworkIpAddressSnapshot = {
+            address: item.address.address,
+            family: 6,
+            port: 0,
+            prefixLength: item.prefixLength
+          }
+          addresses.push({ iface: interfaceName, macAddress: '', ipAddress: ipAddress })
+        }
+      }
       if (addresses.length === 0) {
         hilog.warn(0xA003, 'NetworkRecovery',
-          `默认网络没有可用 IPv4 iface=${interfaceName}, netId=${netHandle.netId}`)
+          `默认网络没有可用 IPv4/IPv6 iface=${interfaceName}, netId=${netHandle.netId}`)
         return false
       }
       const rawPhysicalDnses: string[] = (properties.dnses ?? [])
@@ -2147,8 +2162,7 @@ export class ClashViewModel {
         .map((item): string => item.address.trim())
       const physicalDnses: string[] = filterPhysicalDnsServers(rawPhysicalDnses)
       const bearer = capabilities.bearerTypes.map((item): string => `${item}`).join(',')
-      const ipv4List = addresses.map((item): string => item.ipAddress.address)
-      const networkKey = `${netHandle.netId}|${interfaceName}|${bearer}|${ipv4List.join(',')}`
+      const networkKey = `${netHandle.netId}|${interfaceName}|${bearer}|${ipv4List.join(',')}|${ipv6List.join(',')}`
       const previousKey = this.activePhysicalNetworkKey
       const changed = previousKey.length > 0 && previousKey !== networkKey
       const interfaceError = await this.socketProxy.setNetInterfaces(addresses)
@@ -2169,12 +2183,13 @@ export class ClashViewModel {
         iface: interfaceName,
         bearer: this.formatBearerTypes(capabilities.bearerTypes),
         ipv4Addresses: ipv4List,
+        ipv6Addresses: ipv6List,
         dnsServers: physicalDnses,
         updatedAt: Date.now()
       }
       hilog.info(0xA003, 'NetworkRecovery',
         `网络接口已更新 generation=${generation}, netId=${netHandle.netId}, iface=${interfaceName}, ` +
-        `bearer=${bearer}, ipv4=${addresses.length}, dns=${physicalDnses.length}, changed=${changed}`)
+        `bearer=${bearer}, ipv4=${ipv4List.length}, ipv6=${ipv6List.length}, dns=${physicalDnses.length}, changed=${changed}`)
       return changed
     } catch (error) {
       hilog.debug(0xA003, 'NetworkRecovery', `读取物理接口快照失败：${(error as Error).message}`)
@@ -2198,6 +2213,7 @@ export class ClashViewModel {
       iface: this.lastPhysicalNetwork.iface,
       bearer: this.lastPhysicalNetwork.bearer,
       ipv4Addresses: this.lastPhysicalNetwork.ipv4Addresses.slice(),
+      ipv6Addresses: (this.lastPhysicalNetwork.ipv6Addresses ?? []).slice(),
       dnsServers: this.lastPhysicalNetwork.dnsServers.slice(),
       updatedAt: this.lastPhysicalNetwork.updatedAt
     }
@@ -2214,6 +2230,9 @@ export class ClashViewModel {
       const ipv4List = properties.linkAddresses
         .filter((item) => item.address.family === 1)
         .map((item): string => item.address.address)
+      const ipv6List = properties.linkAddresses
+        .filter((item) => item.address.family === 2 && isUsablePhysicalIpv6(item.address.address))
+        .map((item): string => item.address.address)
       const dnsServers = filterPhysicalDnsServers((properties.dnses ?? [])
         .filter((item) => !!item.address)
         .map((item): string => item.address.trim()))
@@ -2221,6 +2240,7 @@ export class ClashViewModel {
         iface: properties.interfaceName ?? '',
         bearer: this.formatBearerTypes(capabilities.bearerTypes),
         ipv4Addresses: ipv4List,
+        ipv6Addresses: ipv6List,
         dnsServers: dnsServers,
         updatedAt: Date.now()
       }
@@ -2812,8 +2832,8 @@ export class ClashViewModel {
       }
       profile.loadContext(this.context)
       profile.setCustomRuntimeRules(RuleTemplateService.enabledRules())
-      // 运行时 DNS 绑定订阅规则的最终 selector，会自动跟随该组节点切换。
-      if (!await profile.prepareRuntimeConfig()) {
+      // 运行时 DNS 绑定订阅规则的最终 selector，并同步全局 IPv6 开关。
+      if (!await profile.prepareRuntimeConfig(clashConfig?.ipv6 === true)) {
         throw new Error('本地配置文件不存在，运行时配置生成失败')
       }
       await this.loadProfileAndConfig(appConfig?.currentProfileId ?? "", clashConfig, {
@@ -2869,6 +2889,38 @@ export class ClashViewModel {
       await this.profileRepo.addOrUpdate(profile)
       EventHub.sendEvent(EventKey.FetchProfile, null)
       return false
+    }
+  }
+
+  /**
+   * 覆写设置变更后的统一持久化与即时生效入口：
+   * 1. 通过拷贝新引用触发 PersistentStorage 持久化并同步 cardManager；
+   * 2. 重新生成并加载运行时配置到核心；
+   * 3. 若变更涉及 VPN 隧道参数（如 IPv6、TUN 协议栈、路由地址）且 VPN 运行中，
+   *    自动重建隧道使新地址族/路由/DNS 立即生效，无需重启应用。
+   */
+  async applyClashConfigChange(recreateVpn: boolean = false): Promise<void> {
+    const current = AppStorage.get<ClashConfig>('clashConfig')
+    if (current) {
+      const cloned = copy(current)
+      AppStorage.set('clashConfig', cloned)
+      try {
+        cardManager.setClashConfig(cloned)
+      } catch (_) {}
+    }
+    try {
+      await this.loadConfig(false, 'overwriteChange')
+    } catch (err) {
+      hilog.warn(0xA003, 'ClashViewModel', `覆写配置热重载失败: ${(err as Error)?.message ?? err}`)
+    }
+    if (recreateVpn && this.vpnStarted && cardManager.getVpnDesiredRunning()) {
+      hilog.info(0xA003, 'ClashViewModel', '覆写涉及隧道参数变更，自动重建 VPN 隧道')
+      await this.StopVpn(true)
+      // 给内核与 HarmonyOS netsysnative 一个短暂窗口释放旧 vpn-tun，避免立即重建撞 EBUSY(16)。
+      await sleep(300)
+      if (cardManager.getVpnDesiredRunning()) {
+        await this.StartVpn(true)
+      }
     }
   }
 

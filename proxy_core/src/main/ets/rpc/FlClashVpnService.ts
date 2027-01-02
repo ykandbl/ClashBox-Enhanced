@@ -74,6 +74,7 @@ export interface VpnOptions {
   routeAddress: string[],
   bypassDomain: string[],
   dnsServerAddress: string,
+  dnsIpv6ServerAddress?: string,
 }
 
 export const TUN_STALL_COMMON_EVENT: string = 'org.xbgroup.clashboxLTS.TUN_STALL'
@@ -194,8 +195,18 @@ export class FlClashVpnService extends CommonVpnService {
       vpnConfig.isIPv6Accepted = true
     }
     const dnsAddress = (option.dnsServerAddress ?? "").trim()
+    const dnsList: string[] = []
     if (dnsAddress != "") {
-      vpnConfig.dnsAddresses = [dnsAddress]
+      dnsList.push(dnsAddress)
+    }
+    if (vpnConfig.isIPv6Accepted) {
+      const dns6Address = (option.dnsIpv6ServerAddress ?? "").trim() || "fdfe:dcba:9876::2"
+      if (!dnsList.includes(dns6Address)) {
+        dnsList.push(dns6Address)
+      }
+    }
+    if (dnsList.length > 0) {
+      vpnConfig.dnsAddresses = dnsList
     }
     const routeAddresses: string[] = []
     const addRouteAddress = (cidr: string) => {

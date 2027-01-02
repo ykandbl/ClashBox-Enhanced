@@ -257,8 +257,9 @@ export function BindSheetTitleCustomBuilder(param: BindSheetTitleCustomBuilderPa
   .height(param.needSetHeight ? (BIND_SHEET_TITLE_CONTAINER_HEIGHT + BIND_SHEET_DRAG_BAR_HEIGHT) : undefined)
   .width('100%')
   .alignItems(VerticalAlign.Center)
-  // 为什么设置`15`，看参数类型中`padding`的介绍
-  .padding(param.isSubPage ? param.padding : 15 )
+  // 始终尊重调用方传入的 padding（例如编辑已有配置时 isSubPage=false 但仍位于
+  // bindSheet 内，需要右侧避让系统关闭按钮，否则保存按钮会与关闭按钮重叠）。
+  .padding(param.padding ?? 15)
   .backgroundColor(param?.titleBackgroundColor)
   // .sharedTransition('configAddBindSheetTitle', { duration: ANIMATION_DURATION_300, curve: Curve.Ease } )
   // .animation({ duration: ANIMATION_DURATION_300, curve: Curve.Ease })

@@ -34,8 +34,26 @@ export interface PhysicalNetworkSnapshot {
   iface: string
   bearer: string
   ipv4Addresses: string[]
+  ipv6Addresses?: string[]
   dnsServers: string[]
   updatedAt: number
+}
+
+/**
+ * True when an IPv6 address from HarmonyOS ConnectionProperties is routable
+ * on a physical interface (i.e. not link-local, loopback, unspecified, or
+ * our own local TUN ULA prefix).
+ */
+export function isUsablePhysicalIpv6(address: string): boolean {
+  const normalized = address.trim().toLowerCase()
+  if (!normalized || !normalized.includes(':')) return false
+  if (normalized === '::' || normalized === '::1') return false
+  if (normalized.startsWith('fe80:') || normalized.startsWith('fe9') ||
+    normalized.startsWith('fea') || normalized.startsWith('feb')) {
+    return false
+  }
+  if (normalized.startsWith('fdfe:dcba:9876:')) return false
+  return true
 }
 
 const DEFAULT_TUN_IPV4_CIDR = '172.19.0.1/30'

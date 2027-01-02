@@ -306,6 +306,15 @@ func overwriteConfig(targetConfig *config.RawConfig, patchConfig config.RawConfi
 		if targetConfig.DNS.Enable == false {
 			targetConfig.DNS.Enable = true
 		}
+		// Keep DNS AAAA resolution aligned with the global IPv6 switch even when
+		// full DNS overwrite is turned off; otherwise toggling IPv6 on still leaves
+		// Mihomo dropping all AAAA queries.
+		targetConfig.DNS.IPv6 = targetConfig.IPv6
+	}
+	if targetConfig.IPv6 && targetConfig.DNS.FakeIPRange6 == "" {
+		targetConfig.DNS.FakeIPRange6 = "fc00::/18"
+	} else if !targetConfig.IPv6 {
+		targetConfig.DNS.FakeIPRange6 = ""
 	}
 	overrideRules(&targetConfig.Rule)
 }

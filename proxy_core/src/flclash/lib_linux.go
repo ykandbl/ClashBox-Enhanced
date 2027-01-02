@@ -186,10 +186,13 @@ func StartTUNWithReady(fd int, markSocket func(Fd), onReady func(error)) {
 			log.Infoln("TUN address: %v", tunListener.Address())
 		}
 		watchCtx, cancel := context.WithCancel(context.Background())
-		tunWatchCancel = cancel
-		startTunWatchdog(watchCtx, f, func(reason string) {
+		stopWatch := startTunWatchdog(watchCtx, f, func(reason string) {
 			emitTunStall(reason)
 		})
+		tunWatchCancel = func() {
+			cancel()
+			stopWatch()
+		}
 		now := time.Now()
 		runTime = &now
 		SchedulePostOpMemoryTrim("start_tun")
@@ -430,14 +433,15 @@ func GetVpnOptions() string {
 	options := state.AndroidVpnOptions{
 		Enable:           state.CurrentState.Enable,
 		Port:             port,
-		Ipv4Address:      state.CurrentState.TunIp,
-		Ipv6Address:      state.GetIpv6Address(),
-		AccessControl:    state.CurrentState.AccessControl,
-		SystemProxy:      state.CurrentState.SystemProxy,
-		AllowBypass:      state.CurrentState.AllowBypass,
-		RouteAddress:     state.CurrentState.RouteAddress,
-		BypassDomain:     state.CurrentState.BypassDomain,
-		DnsServerAddress: state.GetDnsServerAddress(),
+		Ipv4Address:          state.CurrentState.TunIp,
+		Ipv6Address:          state.GetIpv6Address(),
+		AccessControl:        state.CurrentState.AccessControl,
+		SystemProxy:          state.CurrentState.SystemProxy,
+		AllowBypass:          state.CurrentState.AllowBypass,
+		RouteAddress:         state.CurrentState.RouteAddress,
+		BypassDomain:         state.CurrentState.BypassDomain,
+		DnsServerAddress:     state.GetDnsServerAddress(),
+		DnsIpv6ServerAddress: state.GetDnsIpv6ServerAddress(),
 	}
 	data, err := json.Marshal(options)
 	if err != nil {
@@ -457,19 +461,7 @@ func SetState(s *C.char) {
 
 func ApplySystemDns(dnsList string) {
 	go func() {
-		rawParts := strings.Split(dnsList, ",")
-		cleaned := make([]string, 0, len(rawParts))
-		for _, item := range rawParts {
-			addr := strings.TrimSpace(item)
-			if addr == "" {
-				continue
-			}
-			// Never feed the TUN gateway/DNS back as upstream system DNS.
-			if strings.HasPrefix(addr, "172.19.0.") || addr == "127.0.0.1" || addr == "::1" {
-				continue
-			}
-			cleaned = append(cleaned, addr)
-		}
+		cleaned := normalizeSystemDnsServers(dnsList)
 		log.Infoln("[DNS] updateDns count=%d list=%s", len(cleaned), strings.Join(cleaned, ","))
 		dns.UpdateSystemDNS(cleaned)
 		dns.FlushCacheWithDefaultResolver()

@@ -3,8 +3,10 @@
 <img src="docs/assets/clashbox-enhanced-hero.png" alt="ClashBox Enhanced" width="100%">
 
 [![Latest Release](https://img.shields.io/github/v/release/ykandbl/ClashBox-Enhanced?display_name=tag&style=flat-square&color=4f8cff)](https://github.com/ykandbl/ClashBox-Enhanced/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/ykandbl/ClashBox-Enhanced/total?style=flat-square&color=10b981)](https://github.com/ykandbl/ClashBox-Enhanced/releases)
 [![Platform](https://img.shields.io/badge/HarmonyOS-5.0.5%2B%20%2F%207.0-111827?style=flat-square)](https://www.harmonyos.com/)
 [![Core](https://img.shields.io/badge/Mihomo-v1.19.36-20a4f3?style=flat-square)](proxy_core/src/flclash)
+[![License](https://img.shields.io/badge/License-GPL--3.0-6366f1?style=flat-square)](LICENSE)
 
 [中文](#中文) · [English](#english) · [Releases](https://github.com/ykandbl/ClashBox-Enhanced/releases) · [上游项目](https://github.com/xiaobaigroup/ClashBox)
 
@@ -12,7 +14,7 @@
 
 ## 中文
 
-基于 [ClashBox](https://github.com/xiaobaigroup/ClashBox) 维护的 HarmonyOS 客户端分支，当前版本 `2.5.0`，兼容 HarmonyOS 5.0.5 至 HarmonyOS 7.0。
+基于 [ClashBox](https://github.com/xiaobaigroup/ClashBox) 维护的 HarmonyOS 客户端分支，当前版本 `2.5.1`，兼容 HarmonyOS 5.0.5 至 HarmonyOS 7.0。
 
 > Release 仅提供**未签名 HAP** 安装包，下载后需使用个人 HarmonyOS 签名证书重新签名后安装。
 
@@ -30,8 +32,8 @@
 
 前往 [Releases](https://github.com/ykandbl/ClashBox-Enhanced/releases/latest) 下载：
 
-- `ClashBox-Enhanced-v2.5.0-unsigned.hap`：未签名安装包，下载后直接签名安装。
-- `ClashBox-Enhanced-v2.5.0-unsigned.hap.gz`：同款包的 gzip 压缩版（体积更小），先 `gunzip` 解压再签名安装。
+- `ClashBox-Enhanced-v2.5.1-unsigned.hap`：未签名安装包，下载后直接签名安装。
+- `ClashBox-Enhanced-v2.5.1-unsigned.hap.gz`：同款包的 gzip 压缩版（体积更小），先 `gunzip` 解压再签名安装。
 
 ### 从源码构建
 
@@ -59,7 +61,7 @@ entry/build/release/outputs/default/entry-default-unsigned.hap
 
 ## English
 
-A HarmonyOS fork of [ClashBox](https://github.com/xiaobaigroup/ClashBox). Current version is `2.5.0`, supporting HarmonyOS 5.0.5 through HarmonyOS 7.0.
+A HarmonyOS fork of [ClashBox](https://github.com/xiaobaigroup/ClashBox). Current version is `2.5.1`, supporting HarmonyOS 5.0.5 through HarmonyOS 7.0.
 
 > Releases distribute **unsigned HAP** packages. Sign them with your own HarmonyOS signing credentials before installation.
 
@@ -77,8 +79,8 @@ See [RELEASE_HISTORY.md](RELEASE_HISTORY.md) for the full changelog.
 
 Grab the latest build from [GitHub Releases](https://github.com/ykandbl/ClashBox-Enhanced/releases/latest):
 
-- `ClashBox-Enhanced-v2.5.0-unsigned.hap` — unsigned HAP, ready to sign and install.
-- `ClashBox-Enhanced-v2.5.0-unsigned.hap.gz` — gzip-compressed copy of the same HAP (`gunzip` before signing).
+- `ClashBox-Enhanced-v2.5.1-unsigned.hap` — unsigned HAP, ready to sign and install.
+- `ClashBox-Enhanced-v2.5.1-unsigned.hap.gz` — gzip-compressed copy of the same HAP (`gunzip` before signing).
 
 ### Build from source
 

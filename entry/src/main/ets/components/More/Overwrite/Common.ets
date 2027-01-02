@@ -5,6 +5,7 @@ import { ConfigItemData, CONTENT_END_OFFSET_150, OptionItem,
   ValueType } from '../../../common/entity/Constants'
 import { EventHub, EventKey } from '../../../common/EventHub'
 import { AppConfig, UIConfig } from '../../../entryability/AppState'
+import ClashViewModel from '../../../entryability/ClashViewModel'
 import { getResourceString } from '../../../common/utils/ResourceStringUtil'
 import { menuRowList, skipRowList, theCustomDialog, toggleRowList } from '../../Common/Common'
 import { ArrayConfigParam } from './EditArrayConfig'
@@ -79,6 +80,21 @@ export struct ConfigList {
     this.isEnableIndexForegroundBlur = false
   }
 
+  private persistAndApplyOverwrite(itemName: string): void {
+    const vpnLevelKeys: string[] = ['ipv6', 'stack', 'tun-ip', 'route-mode', 'route-address']
+    const recreateVpn = vpnLevelKeys.includes(itemName)
+    void ClashViewModel.applyClashConfigChange(recreateVpn).then(() => {
+      if (recreateVpn && ClashViewModel.vpnStarted) {
+        Xb_ToastUtil.showToast({
+          message: itemName === 'ipv6'
+            ? (this.clashConfig.ipv6 ? '已开启 IPv6 并重建代理隧道' : '已关闭 IPv6 并重建代理隧道')
+            : '网络覆写已生效',
+          duration: 2000
+        })
+      }
+    })
+  }
+
   onAccept() {
     this.isEnableIndexForegroundBlur = false
     const item = this.configList[this.currentItemIndex]
@@ -90,6 +106,7 @@ export struct ConfigList {
     }
     item.value = value
     this.configList.splice(this.currentItemIndex, 1, item)
+    this.persistAndApplyOverwrite(item.name)
   }
 
   handleCheck(index: number) {
@@ -124,6 +141,7 @@ export struct ConfigList {
     toggleItem.isCheck = !toggleItem.isCheck
     this.configList.splice(index, 1, toggleItem)
     toggleItem.onChange(toggleItem.isCheck)
+    this.persistAndApplyOverwrite(toggleItem.name)
   }
 
   aboutToAppear(): void {
@@ -134,6 +152,7 @@ export struct ConfigList {
         item.value = d.value
         item.onChange(d.value)
         this.configList.splice(indexes, 1, item)
+        this.persistAndApplyOverwrite(item.name)
       }
 
     })
@@ -189,6 +208,7 @@ export struct ConfigList {
             Item.value = option.value
             Item.onChange(option.value)
             this.configList.splice(itemIndex, 1, Item)
+            this.persistAndApplyOverwrite(Item.name)
           })
       }, (menuItem: OptionItem) => JSON.stringify(menuItem))
     }

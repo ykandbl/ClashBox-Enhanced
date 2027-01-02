@@ -6,6 +6,7 @@ import { hilog } from "@kit.PerformanceAnalysisKit";
 import { Xb_FileUtils, Xb_GetResourceString, Xb_PreferenceUtil, Xb_ToastUtil } from "xb_components";
 import { AppConfig, AppState, UIConfig } from "../../entryability/AppState";
 import ClashViewModel from "../../entryability/ClashViewModel";
+import { cardManager } from "./CardManageUtil";
 import { filterStringsByBooleans } from "../entity/Constants";
 import { getJsonArrayType } from "../entity/utils";
 import { RuleTemplate, RuleTemplateService } from "./RuleTemplateService";
@@ -293,6 +294,9 @@ class BackupRestoreUtil {
   private async applyRestoredConfig(config: BackupConfig): Promise<void> {
     if (config.appConfig) {
       AppStorage.set("appConfig", config.appConfig)
+      try {
+        cardManager.setAppConfig(config.appConfig)
+      } catch (_) {}
     }
     if (config.uiConfig) {
       const type = getJsonArrayType(config.uiConfig.isShowHomeCard)
@@ -303,6 +307,9 @@ class BackupRestoreUtil {
     }
     if (config.clashConfig) {
       AppStorage.set("clashConfig", config.clashConfig)
+      try {
+        cardManager.setClashConfig(config.clashConfig)
+      } catch (_) {}
     }
     if (Array.isArray(config.ruleTemplates) && config.ruleTemplates.length > 0) {
       for (const tpl of config.ruleTemplates) {
@@ -325,6 +332,7 @@ class BackupRestoreUtil {
     }
     try {
       await Xb_PreferenceUtil.put('config_sort', config.configSort ?? '')
+      await Xb_PreferenceUtil.save()
     } catch (_) {}
     Xb_ToastUtil.showToast({ message: $r('app.string.import_success') })
     setTimeout(() => {

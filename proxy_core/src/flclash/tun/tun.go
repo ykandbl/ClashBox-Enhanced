@@ -53,6 +53,19 @@ func Start(fd int, device string, stack constant.TUNStack, dnsHijack []string) (
 	if len(dnsHijack) == 0 {
 		dnsHijack = append(dnsHijack, net.JoinHostPort(state.GetDnsServerAddress(), "53"))
 	}
+	if state.CurrentState.Ipv6 {
+		dns6Target := net.JoinHostPort(state.DefaultDnsIpv6Address, "53")
+		hasAnyOrDns6 := false
+		for _, item := range dnsHijack {
+			if item == "any:53" || item == "udp://any:53" || item == "tcp://any:53" || item == dns6Target {
+				hasAnyOrDns6 = true
+				break
+			}
+		}
+		if !hasAnyOrDns6 {
+			dnsHijack = append(dnsHijack, dns6Target)
+		}
+	}
 
 	options := LC.Tun{
 		Enable:              true,

@@ -203,7 +203,7 @@ export function getPackageInfo() {
 // use @StorageLink('appConfig')
 export class AppState {
   static externalController = "0.0.0.0:9090"
-  static globalUA = "clash.meta/1.19.5"
+  static globalUA = "clash.meta/1.19.36"
   static versionName = ''
   static versionCode = 2000000
   static coreVersion = CORE_VERSION

@@ -423,4 +423,44 @@ test('VPN stability, zero-ACL, memory control, and new utilities guards remain i
   assert.ok(configAdd.includes('importFromAlbumQR') && configAdd.includes('detectBarcode.decode'), 'ConfigAdd must support album QR decode');
 });
 
+test('isUsablePhysicalIpv6 accepts global IPv6 and rejects link-local, loopback, and TUN prefix', () => {
+  assert.equal(safeguard.isUsablePhysicalIpv6('240e:390:1234::1'), true);
+  assert.equal(safeguard.isUsablePhysicalIpv6('2001:da8:200::8'), true);
+  assert.equal(safeguard.isUsablePhysicalIpv6('fe80::1'), false);
+  assert.equal(safeguard.isUsablePhysicalIpv6('::1'), false);
+  assert.equal(safeguard.isUsablePhysicalIpv6('::'), false);
+  assert.equal(safeguard.isUsablePhysicalIpv6('fdfe:dcba:9876::1'), false);
+  assert.equal(safeguard.isUsablePhysicalIpv6('192.168.1.1'), false);
+  assert.equal(safeguard.isUsablePhysicalIpv6(''), false);
+});
+
+test('formatReleaseBodyForDisplay strips blockquotes and 安装包说明 without horizontal rule', () => {
+  const body = '## 2.5.0\n\n> 支持 HarmonyOS 5.0.5 ~ 7.0\n\n### 修复\n- **修复** IPv6\n\n### 安装包说明\n未签名包\n\n### SHA-256\nabcd';
+  const formatted = releaseHelper.formatReleaseBodyForDisplay(body);
+  assert.ok(!formatted.includes('> 支持'));
+  assert.ok(formatted.includes('支持 HarmonyOS 5.0.5 ~ 7.0'));
+  assert.ok(formatted.includes('【修复】'));
+  assert.ok(!formatted.includes('安装包说明'));
+  assert.ok(!formatted.includes('SHA-256'));
+});
+
+test('IPv6 end-to-end support and Issue #3/#4 regression guards remain intact', () => {
+  const profileSrc = fs.readFileSync(path.join(root, 'proxy_core/src/main/ets/Profile.ets'), 'utf8');
+  assert.ok(profileSrc.includes('runtimeDns["ipv6"] = enableIpv6'), 'Profile runtime DNS must follow enableIpv6');
+  assert.ok(profileSrc.includes('2400:3200::1'), 'Profile runtime DNS must include IPv6 bootstrap servers when IPv6 is enabled');
+
+  const vpnSvc = fs.readFileSync(path.join(root, 'proxy_core/src/main/ets/rpc/FlClashVpnService.ts'), 'utf8');
+  assert.ok(vpnSvc.includes('dnsIpv6ServerAddress') && vpnSvc.includes('fdfe:dcba:9876::2'), 'FlClashVpnService must configure IPv6 DNS on vpn-tun when IPv6 is accepted');
+  assert.ok(vpnSvc.includes('deviceInfo.sdkApiVersion >= 20'), 'FlClashVpnService must gate API 20 isExcludedRoute');
+
+  const tunGo = fs.readFileSync(path.join(root, 'proxy_core/src/flclash/tun/tun.go'), 'utf8');
+  assert.ok(tunGo.includes('DefaultDnsIpv6Address'), 'tun.go must hijack IPv6 DNS server address when IPv6 is enabled');
+
+  const overwriteCommon = fs.readFileSync(path.join(root, 'entry/src/main/ets/components/More/Overwrite/Common.ets'), 'utf8');
+  assert.ok(overwriteCommon.includes('persistAndApplyOverwrite'), 'Overwrite toggles must persist and apply changes');
+
+  const commonUi = fs.readFileSync(path.join(root, 'entry/src/main/ets/components/Common/Common.ets'), 'utf8');
+  assert.ok(commonUi.includes('.padding(param.padding ?? 15)'), 'BindSheetTitleCustomBuilder must preserve caller right padding when isSubPage=false');
+});
+
 console.log(`All ${passed} network safeguard tests passed.`);

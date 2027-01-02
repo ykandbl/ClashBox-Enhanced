@@ -297,6 +297,8 @@ export class ConfigItemData{
   bindClashConfig(config: ClashConfig){
     this.value = config[this.name]
     this.onChange = (value: boolean | string [] | Record<string, string> | string | number )=>{
+      const live = AppStorage.get<ClashConfig>('clashConfig') ?? config
+      live[this.name] = value
       config[this.name] = value
     }
     this.initValue()
@@ -310,12 +312,18 @@ export class ConfigItemData{
       let obj = config[key] as object
       this.value = obj[this.name]
       this.onChange = (value: boolean | string [] | Record<string, string> | string | number )=>{
+        const live = AppStorage.get<ClashConfig>('clashConfig') ?? config
+        const liveObj = (live[key] as object) ?? obj
+        liveObj[this.name] = value
+        live[key] = copy(liveObj)
         obj[this.name] = value
         config[key] = copy(obj)
       }
     } else {
       this.value = config[this.name]
       this.onChange = (value: boolean | string [] | Record<string, string> | string | number )=>{
+        const live = AppStorage.get<ClashConfig>('clashConfig') ?? config
+        live[this.name] = value
         config[this.name] = value
       }
     }
@@ -331,6 +339,11 @@ export class ConfigItemData{
       dns[key] = {}
     this.value = dns[key][this.name]
     this.onChange = (value: boolean | string [] | Record<string, string> | string | number )=>{
+      const live = AppStorage.get<ClashConfig>('clashConfig') ?? config
+      const liveDns = live.dns ?? dns
+      if (!liveDns[key]) liveDns[key] = {}
+      liveDns[key][this.name] = value
+      live.dns = copy(liveDns)
       dns[key][this.name] = value
       config.dns = copy(dns)
     }
@@ -428,7 +441,15 @@ export const ListOverwriteBasicData = (clashConfig: ClashConfig, appConfig: AppC
     new ConfigItemData($r('sys.symbol.record_circle'), 'mixed-port', $r('app.string.Proxy_Port'), '', '7890', 1).bindClashConfig(clashConfig).bindType(ValueType.Number),
     new ConfigItemData($r('sys.symbol.list_bullet_square_fill'), 'hosts', 'Hosts', '', '', 1).bindClashConfig(clashConfig).bindType(ValueType.Record),
     new ConfigItemData($r('sys.symbol.paperplane'), 'only-proxy', $r('app.string.only_proxy'), $r('app.string.only_proxy_subtitle'), '', 2).bindClashConfig(clashConfig),
-    new ConfigItemData($r('sys.symbol.mobiledata'), 'ipv6', 'IPv6', '', '', 2).bindClashConfig(clashConfig),
+    new ConfigItemData($r('sys.symbol.mobiledata'), 'ipv6', 'IPv6', '开启双栈隧道与 AAAA 解析（切换后自动生效）', '', 2).bind<boolean>(clashConfig.ipv6 === true, (v: boolean) => {
+      const live = AppStorage.get<ClashConfig>('clashConfig') ?? clashConfig
+      live.ipv6 = v
+      clashConfig.ipv6 = v
+      if (live.dns) {
+        live.dns.ipv6 = v
+        live.dns = copy(live.dns)
+      }
+    }),
     new ConfigItemData($r('sys.symbol.line_arrowtriangle_2_inward'), 'unified-delay', $r('app.string.UnifiedLatency'), $r('app.string.Unified_Latency_Subtitle'), '', 2).bindClashConfig(clashConfig),
     new ConfigItemData($r('sys.symbol.order_play'), 'tcp-concurrent', $r('app.string.TCP_Concurrency'), '', '',  2, ).bindClashConfig(clashConfig),
     new ConfigItemData($r('sys.symbol.selector'), 'external-controller', $r('app.string.External_Control'), $r('app.string.External_Control_Subtitle'), '',  2).bind<boolean>(clashConfig["external-controller"] != "", (result)=>{
@@ -449,8 +470,14 @@ export const ListOverwriteDNSData = (clashConfig: ClashConfig, appConfig: AppCon
   let dns = clashConfig.dns ?? new Dns()
   result = [
     new ConfigItemData($r('sys.symbol.selector'), 'overrideDns', $r('app.string.OverwriteDNS'), $r('app.string.overwrite_dns_subtitle'), '', 2).bind<boolean>(clashConfig.overrideDns, (v)=>{
+      const live = AppStorage.get<ClashConfig>('clashConfig') ?? clashConfig
+      live.overrideDns = v
       clashConfig.overrideDns = v
-      if (v) { dns.enable = true }
+      if (v) {
+        const liveDns = live.dns ?? dns
+        liveDns.enable = true
+        live.dns = copy(liveDns)
+      }
     }),
     new ConfigItemData($r('sys.symbol.selector'), 'Option', $r('app.string.option'), '', '', 3),
     new ConfigItemData($r('sys.symbol.selector'), 'enable', $r('app.string.State'), $r('app.string.State_subtitle'), '', 2).bindClashConfigBy(clashConfig, "dns"),
@@ -458,7 +485,7 @@ export const ListOverwriteDNSData = (clashConfig: ClashConfig, appConfig: AppCon
     new ConfigItemData($r('sys.symbol.selector'), 'use-system-hosts', $r('app.string.Use_System_Hosts'), '', '', 2).bindClashConfigBy(clashConfig, "dns"),
     new ConfigItemData($r('sys.symbol.selector'), 'ipv6', 'IPv6', '', '', 2).bindClashConfigBy(clashConfig, "dns"),
     new ConfigItemData($r('sys.symbol.selector'), 'respect-rules', $r('app.string.Follow_The_Rules'), $r('app.string.Follow_The_Rules_Subtitle'), '', 2).bindClashConfigBy(clashConfig, "dns"),
-    new ConfigItemData($r('sys.symbol.selector'), 'prefer-h3"', $r('app.string.Priority_Use_H3'), $r('app.string.Priority_Use_H3_Subtitle'), '', 2,).bindClashConfigBy(clashConfig, "dns"),
+    new ConfigItemData($r('sys.symbol.selector'), 'prefer-h3', $r('app.string.Priority_Use_H3'), $r('app.string.Priority_Use_H3_Subtitle'), '', 2,).bindClashConfigBy(clashConfig, "dns"),
     new ConfigItemData($r('sys.symbol.selector'), 'enhanced-mode', $r('app.string.DNS_Mode'), '', dns?.["enhanced-mode"] ?? $r('app.string.DNS_Mode_Subtitle'), 0).bindClashConfigBy(clashConfig, "dns").bindOption(DNSMenu),
     new ConfigItemData($r('sys.symbol.selector'), 'fake-ip-range', $r('app.string.FakeIP_Range'), '', $r('app.string.FakeIP_Range_Subtitle_1'), 1).bindClashConfigBy(clashConfig, "dns").bindType(ValueType.String),
     new ConfigItemData($r('sys.symbol.selector'), 'fake-ip-filter', $r('app.string.FakeIP_Filtering'), '', '', 1,).bindClashConfigBy(clashConfig, "dns"),
@@ -483,7 +510,15 @@ export const ListOverwriteNetworkData = (clashConfig: ClashConfig, appConfig: Ap
   result = [
     // new ConfigItemData($r('sys.symbol.key_shield_fill'), 'VPN', 'VPN', '', '', 2),
     new ConfigItemData($r('sys.symbol.selector'), 'Option', $r('app.string.option'), '', '', 3),
-    new ConfigItemData($r('sys.symbol.selector'), 'ipv6', 'IPv6', $r('app.string.Info'), '', 2).bindClashConfig(clashConfig),
+    new ConfigItemData($r('sys.symbol.selector'), 'ipv6', 'IPv6', '开启双栈隧道与 AAAA 解析（切换后自动生效）', '', 2).bind<boolean>(clashConfig.ipv6 === true, (v: boolean) => {
+      const live = AppStorage.get<ClashConfig>('clashConfig') ?? clashConfig
+      live.ipv6 = v
+      clashConfig.ipv6 = v
+      if (live.dns) {
+        live.dns.ipv6 = v
+        live.dns = copy(live.dns)
+      }
+    }),
     new ConfigItemData($r('sys.symbol.satellite_map_fill'), 'stack', $r('app.string.stack_mode'), '', 'gvisor', 0).bindClashConfigBy(clashConfig, "tun").bindOption(StackMenu),
     new ConfigItemData($r('sys.symbol.slider_horizontal_2'), 'route-mode', $r('app.string.route_mode'), '', $r('app.string.using_configuration'), 0)
       .bindClashConfig(clashConfig).bindOption(RouteMenu),

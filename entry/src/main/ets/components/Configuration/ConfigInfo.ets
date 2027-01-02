@@ -228,20 +228,21 @@ export struct ConfigInfo {
                   .enterKeyType(EnterKeyType.Done)
                   .type(InputType.Number)
                   .onChange((text: string) => {
-                    let normalized = text
-                    if (normalized == "0") {
+                    const digitsOnly = text.replace(/[^0-9]/g, '')
+                    const parsed = parseInt(digitsOnly, 10)
+                    if (!digitsOnly || Number.isNaN(parsed) || parsed < 1) {
+                      this.configData.configAutoUpdateTimeGapValue = 1
                       this.getUIContext().animateTo({ duration: 400, curve: Curve.Ease }, () => {
-                        normalized = "1"
                         this.isWaring = true
                       })
                     } else {
+                      this.configData.configAutoUpdateTimeGapValue = parsed
                       setTimeout(() => {
                         this.getUIContext().animateTo({ duration: 400, curve: Curve.Ease }, () => {
                           this.isWaring = false
                         })
                       }, 1400)
                     }
-                    this.configData.configAutoUpdateTimeGapValue = Number(normalized)
                     this.CalcMS()
                   })
                   .onSubmit(() => {

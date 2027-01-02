@@ -143,6 +143,7 @@ struct EditConfigContent {
           padding: {
             // 为什么设置`15`，看Builder的参数中`padding`的介绍：ConfigAddBindSheetTitleBuilderParam
             left: 15,
+            right: 15,
             top: this.topRectHeight,
             bottom: 5
           },

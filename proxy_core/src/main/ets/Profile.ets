@@ -103,7 +103,11 @@ function preserveRealProxyServerAddresses(config: SubscriptionClashConfig): void
  * 隧道；隧道建立后，业务域名则交给当前代理组内的加密 DNS。这两个解析
  * 通道必须分开，不能继续沿用订阅中混杂的 nameserver 配置。
  */
-function applyStableRuntimeDns(config: SubscriptionClashConfig, proxyTarget: string): void {
+function applyStableRuntimeDns(
+  config: SubscriptionClashConfig,
+  proxyTarget: string,
+  enableIpv6: boolean = false
+): void {
   // Mihomo accepts either a selector group or a real node after '#'. Pointing
   // DNS at the rule's final proxy group makes it follow every node switch
   // automatically. Pinning it to a leaf node leaves DNS on the previous node
@@ -129,9 +133,12 @@ function applyStableRuntimeDns(config: SubscriptionClashConfig, proxyTarget: str
   nameserverPolicy["+.grok.com"] = trustedOverseasDns
   nameserverPolicy["+.x.ai"] = trustedOverseasDns
   nameserverPolicy["+.x.com"] = trustedOverseasDns
+  const bootstrapDns: string[] = enableIpv6
+    ? ["223.5.5.5", "119.29.29.29", "2400:3200::1", "2402:4e00::"]
+    : ["223.5.5.5", "119.29.29.29"]
   const runtimeDns: Record<string, Object> = {}
   runtimeDns["enable"] = true
-  runtimeDns["ipv6"] = false
+  runtimeDns["ipv6"] = enableIpv6
   runtimeDns["prefer-h3"] = false
   runtimeDns["use-hosts"] = true
   runtimeDns["use-system-hosts"] = false
@@ -140,8 +147,8 @@ function applyStableRuntimeDns(config: SubscriptionClashConfig, proxyTarget: str
   // 交给 Mihomo。redir-host 仍由 Mihomo 加密解析，但向应用返回真实地址。
   runtimeDns["enhanced-mode"] = "redir-host"
   // 只负责在代理建立前解析节点入口，避免 DNS 查询自身形成环路。
-  runtimeDns["default-nameserver"] = ["223.5.5.5", "119.29.29.29"]
-  runtimeDns["proxy-server-nameserver"] = ["223.5.5.5", "119.29.29.29"]
+  runtimeDns["default-nameserver"] = bootstrapDns
+  runtimeDns["proxy-server-nameserver"] = bootstrapDns
   // 未命中国内策略的域名使用当前代理组中的公共加密 DNS。这样 Grok/X/
   // ChatGPT 的 API、媒体和支付相关域名即使不在 geosite:gfw 中，也不会
   // 因本地 DNS 与代理出口国家不一致而拿到错误的 CDN 或签名端点。
@@ -153,14 +160,18 @@ function applyStableRuntimeDns(config: SubscriptionClashConfig, proxyTarget: str
   ]
   runtimeDns["direct-nameserver-follow-policy"] = true
   config.dns = runtimeDns
-  console.info('RuntimeConfig stable split DNS enabled, follows rule proxy group')
+  console.info(`RuntimeConfig stable split DNS enabled, ipv6=${enableIpv6}, follows rule proxy group`)
 }
 
 /**
  * 生成 ClashBox 自己的稳定规则模板。订阅原文件保持不变，核心只加载 runtime.yaml：
  * 局域网/回环/中国大陆直连，其余交给订阅的最终代理组。
  */
-export function buildSmartRuntimeConfig(content: string, customRules: string[] = []): string {
+export function buildSmartRuntimeConfig(
+  content: string,
+  customRules: string[] = [],
+  enableIpv6: boolean = false
+): string {
   try {
     // 服务商可能依赖订阅内指定的节点 DNS。运行时仅替换分流规则，
     // DNS 配置保持订阅原样，避免第三方客户端覆写导致线路失效。
@@ -172,7 +183,7 @@ export function buildSmartRuntimeConfig(content: string, customRules: string[] =
       console.warn('SmartRoute skipped: no usable proxy group')
       return stringify(config)
     }
-    applyStableRuntimeDns(config, proxyTarget)
+    applyStableRuntimeDns(config, proxyTarget, enableIpv6)
     // Keep the generated runtime profile aligned with the Harmony VPN and the
     // native userspace stack. 1280 is the validated compatibility-container
     // baseline and avoids fragmentation on long HTTPS streams.
@@ -296,8 +307,8 @@ export class Profile {
     this.lastUpdateDate = new Date().getTime()
     this.subscriptionInfo = null
   }
-  private globalUa: string = "clash.meta/1.19.5"
-  loadContext(context: Context | undefined, globalUa: string | undefined = "clash.meta/1.19.5"){
+  private globalUa: string = "clash.meta/1.19.36"
+  loadContext(context: Context | undefined, globalUa: string | undefined = "clash.meta/1.19.36"){
     this.context = context
     this.globalUa = globalUa
   }
@@ -329,7 +340,7 @@ export class Profile {
     await fs.rmdir(profileDir)
   }
 
-  async prepareRuntimeConfig(): Promise<boolean> {
+  async prepareRuntimeConfig(enableIpv6: boolean = false): Promise<boolean> {
     const sourcePath = await getProfilePath(this.context, this.id)
     if (!await fs.access(sourcePath, fs.AccessModeType.EXIST)) {
       return false
@@ -337,7 +348,7 @@ export class Profile {
     const runtimePath = await getRuntimeProfilePath(this.context, this.id)
     const source = await fs.readText(sourcePath)
     if (!this.lastGoodContentId) this.lastGoodContentId = subscriptionContentId(source)
-    const runtime = buildSmartRuntimeConfig(source, this.customRuntimeRules)
+    const runtime = buildSmartRuntimeConfig(source, this.customRuntimeRules, enableIpv6)
     const bytes = utf8e.encodeInto(runtime)
     const file = await fs.open(runtimePath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC)
     try {
@@ -355,7 +366,7 @@ export class Profile {
     try {
       const requestPromise: Promise<http.HttpResponse> = httpRequest.request(this.url, {
         header: {
-          "User-Agent": this.globalUa ?? "clash.meta/1.19.5"
+          "User-Agent": this.globalUa ?? "clash.meta/1.19.36"
         },
         connectTimeout: 15000,
         readTimeout: 15000,
@@ -475,7 +486,7 @@ export class Profile {
       const requestPromise: Promise<http.HttpResponse> = httpRequest.request(this.url, {
         method: method,
         header: {
-          "User-Agent": this.globalUa ?? "clash.meta/1.19.5",
+          "User-Agent": this.globalUa ?? "clash.meta/1.19.36",
           "Cache-Control": "no-cache"
         },
         connectTimeout: 10000,

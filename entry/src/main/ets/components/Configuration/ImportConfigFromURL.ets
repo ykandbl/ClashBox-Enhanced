@@ -83,7 +83,7 @@ export struct ImportConfigFromURL {
           titleBackgroundColor: $r('app.color.background'),
           padding: {
             left: 16,
-            right: BIND_SHEET_TITLE_LEFT_SYMBOL_WEIGHT + 24
+            right: BIND_SHEET_TITLE_LEFT_SYMBOL_WEIGHT + 28
           },
           menus: this.menus,
         })

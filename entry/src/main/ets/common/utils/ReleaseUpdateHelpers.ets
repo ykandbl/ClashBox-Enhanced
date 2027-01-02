@@ -113,15 +113,10 @@ export function selectPreferredReleaseAsset(
 export function formatReleaseBodyForDisplay(rawBody: string): string {
   if (!rawBody) return ''
   let text = rawBody.replace(/\r\n/g, '\n').trim()
-  // Trim trailing boilerplate section starting at horizontal rule + 安装包说明 / SHA-256
-  const footerIdx = text.search(/\n---+\s*\n+#{1,3}\s*(安装包说明|SHA-256)/i)
+  // Trim trailing boilerplate section starting at optional horizontal rule + 安装包说明 / SHA-256
+  const footerIdx = text.search(/\n(?:---+\s*\n+)?#{1,3}\s*(安装包说明|SHA-256\b)/i)
   if (footerIdx > 0) {
     text = text.slice(0, footerIdx).trim()
-  } else {
-    const shaIdx = text.search(/\n#{1,3}\s*SHA-256\b/i)
-    if (shaIdx > 0) {
-      text = text.slice(0, shaIdx).trim()
-    }
   }
   const lines = text.split('\n')
   const formatted: string[] = []
@@ -148,6 +143,7 @@ export function formatReleaseBodyForDisplay(rawBody: string): string {
       continue
     }
     const cleaned = trimmed
+      .replace(/^>\s?/, '')
       .replace(/^[-*]\s+/, '• ')
       .replace(/\*\*([^*]+)\*\*/g, '$1')
       .replace(/`([^`]+)`/g, '$1')

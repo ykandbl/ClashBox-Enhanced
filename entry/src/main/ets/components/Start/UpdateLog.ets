@@ -118,6 +118,12 @@ export struct UpdateLog {
     .hideToolBar(true)
     .backgroundColor($r('app.color.background'))
     .onBackPressed(() => {
+      if (this.showUpdateLog || this.isShowWelcome) {
+        this.isShowWelcome = false
+        this.isEnableIndexForegroundBlur = false
+        this.showUpdateLog = false
+        return true
+      }
       this.SettingsPageInfos.pop()
       return true
     })
@@ -131,6 +137,10 @@ export struct UpdateLog {
 
 export const UpdateLogData: TCItemProp[] = [
   // 名称：版本号+时间
+  {
+    title: '2.5.1 2027.01.02',
+    content: '* 修复开启 IPv6 后无法生效的问题：在「更多 → 覆写 → 网络」打开 IPv6 后会自动重建代理隧道并立即生效，国内外 IPv6 与双栈网络均可正常使用（前提是所用节点支持 IPv6）\n* 修复编辑已有配置时右上角保存按钮与关闭按钮重合、导致无法保存的问题\n* 修复覆写页面切换选项后未持久化或快速重建代理偶发失败的问题\n* 优化本地 ZIP 备份恢复重启保存逻辑、更新弹窗手势返回、配置自动更新间隔校验与默认订阅 UA'
+  },
   {
     title: '2.5.0 2027.01.02',
     content: '* 【重点修复】集中修复了鸿蒙 5 / 鸿蒙 6 机型启动闪退、后台保活不生效的问题，同时修复了设置里各子页面点左上角返回键直接闪退的 Bug\n* 【欢迎随时反馈】使用中如果遇到闪退、掉后台、连不上或任何奇怪问题，不用注册 GitHub，直接去「设置 → 运行与诊断」或「设置 → 关于」点「一键反馈问题」，会自动复制脱敏后的机型和运行信息并打开反馈表，直接粘贴提交就能帮我们快速定位修复\n* 后台更不容易被杀：大幅加强后台留存与断线自动重连，降低内存占用；恢复并重做了「设置 → 后台保活」，可直接查看保活状态、开启画中画保活、节点异常提醒，并支持连上家里或公司指定 Wi-Fi 自动暂停代理\n* 新增「更多 → 流媒体与 AI 解锁」：一键检测当前节点能否正常用 ChatGPT、Claude、Gemini、YouTube、Netflix、Disney+、TikTok 等服务及所在地区\n* 新增「更多 → 规则匹配测试」：输入任意网址或 IP，直接看它命中了哪条分流规则、走了哪个节点\n* 新增「更多 → 流量统计」：按今日、近 7 天、近 30 天查看流量趋势，以及最耗流量的域名和节点排行\n* 新增「更多 → 覆写 → JS 覆写脚本」：支持导入和试运行社区常用的脚本来自动改写订阅配置\n* 新增本地 ZIP 一键完整备份与恢复（设置 → 备份与恢复），支持相册图片识码导入订阅，并优化了折叠屏与平板分屏/窗口显示体验'
